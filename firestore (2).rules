@@ -1,0 +1,50 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function verified() { return signedIn() && request.auth.token.email_verified == true; }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function ownsEmployee(id) {
+      return verified() &&
+        get(/databases/$(database)/documents/employees/$(id)).data.email == request.auth.token.email;
+    }
+
+    function approvedDevice(id) {
+      return id != '' &&
+        exists(/databases/$(database)/documents/devices/$(id)) &&
+        get(/databases/$(database)/documents/devices/$(id)).data.get('active', true) != false;
+    }
+
+    // Admins are added only by hand in the Firebase console
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+    match /employees/{id} {
+      allow read: if isAdmin() || (verified() && resource.data.email == request.auth.token.email);
+      allow write: if isAdmin();
+    }
+    // Approved devices are added only by hand in the Firebase console
+    match /devices/{deviceId} {
+      allow get: if signedIn();
+      allow list, write: if false;
+    }
+    match /attendance/{id} {
+      allow read: if isAdmin() || ownsEmployee(resource.data.employeeUid);
+      allow create, update: if isAdmin() && approvedDevice(request.resource.data.get('deviceId', ''));
+      allow delete: if isAdmin();
+    }
+    match /advances/{id} {
+      allow read, write: if isAdmin();
+    }
+    match /settings/company {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    match /settings/kiosk {
+      allow read, write: if isAdmin();
+    }
+  }
+}
