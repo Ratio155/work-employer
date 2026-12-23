@@ -354,6 +354,7 @@
       html[data-theme="light"] .yellow-card { background: #f7da33; }
     }
   </style>
+  <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');</script>
 </head>
 <body class="antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
   <!-- Animated Background Scene -->
@@ -397,14 +398,16 @@
       reauthenticateWithCredential
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import {
-      getFirestore,
+      initializeFirestore,
+      persistentLocalCache,
+      persistentMultipleTabManager,
       doc,
       getDoc,
       getDocs,
-      setDoc,
-      addDoc,
-      updateDoc,
-      deleteDoc,
+      setDoc as cloudSet,
+      addDoc as cloudAdd,
+      updateDoc as cloudUpdate,
+      deleteDoc as cloudDelete,
       onSnapshot,
       collection,
       query,
@@ -483,6 +486,12 @@
         jobTitle: 'Job Title / Department',
         hourlyRate: 'Rate (rate × hours ÷ 26)',
         adminPwTitle: 'Admin password',
+        synced: 'Synced',
+        uploading: 'Uploading…',
+        offlineSaved: 'Offline: saving on this PC',
+        needOnlineOnce: 'Connect to the internet and unlock once first',
+        waitUpload: 'Wait until changes are uploaded before signing out',
+        backupPc: 'Save a backup to this PC',
         exportExcel: 'Export Excel',
         themeToggle: 'Light / dark mode',
         adminUnlock: 'Admin unlock',
@@ -673,6 +682,12 @@
         jobTitle: 'المسمى الوظيفي / القسم',
         hourlyRate: 'السعر (السعر × الساعات ÷ ٢٦)',
         adminPwTitle: 'كلمة مرور المدير',
+        synced: 'تمت المزامنة',
+        uploading: 'جارٍ الرفع…',
+        offlineSaved: 'بدون إنترنت: الحفظ على هذا الجهاز',
+        needOnlineOnce: 'اتصل بالإنترنت وافتح القفل مرة واحدة أولًا',
+        waitUpload: 'انتظر رفع التغييرات قبل تسجيل الخروج',
+        backupPc: 'حفظ نسخة احتياطية على الجهاز',
         exportExcel: 'تصدير Excel',
         themeToggle: 'الوضع الفاتح / الداكن',
         adminUnlock: 'دخول المدير',
@@ -859,7 +874,21 @@
 
     const fbApp = initializeApp(firebaseConfig);
     const auth = getAuth(fbApp);
-    const db = getFirestore(fbApp);
+    // A full copy is kept on this device; changes made offline upload when internet returns
+    const db = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+    navigator.storage?.persist?.();
+
+    // A save is final once stored on this PC: never make the screen wait for the cloud
+    function saveLocally(promise) {
+      let waiting = true;
+      promise.catch((err) => { if (!waiting) showToast(err.message, 'error'); });
+      const limit = new Promise((resolve) => setTimeout(resolve, navigator.onLine ? 2500 : 0));
+      return Promise.race([promise, limit]).finally(() => { waiting = false; });
+    }
+    const addDoc = (...a) => saveLocally(cloudAdd(...a));
+    const setDoc = (...a) => saveLocally(cloudSet(...a));
+    const updateDoc = (...a) => saveLocally(cloudUpdate(...a));
+    const deleteDoc = (...a) => saveLocally(cloudDelete(...a));
 
     const publicCol = (name) => collection(db, name);
     const publicDoc = (name, id) => doc(db, name, id);
@@ -1021,6 +1050,34 @@
       };
     }
 
+    // Online: checked by Firebase, and a salted hash is remembered for offline use
+    async function hashPassword(password, salt) {
+      const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+      const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: 210000 }, key, 256);
+      return Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function verifyAdminPassword(password) {
+      const user = auth.currentUser;
+      const slot = `wt-offline-${user.uid}`;
+      if (navigator.onLine) {
+        try {
+          await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+          const salt = crypto.randomUUID();
+          try { localStorage.setItem(slot, JSON.stringify({ salt, hash: await hashPassword(password, salt) })); } catch {}
+          return;
+        } catch (err) {
+          if (err.code !== 'auth/network-request-failed') throw err;
+        }
+      }
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(slot)); } catch {}
+      if (!saved) throw new Error(t('needOnlineOnce'));
+      if (await hashPassword(password, saved.salt) !== saved.hash) {
+        throw Object.assign(new Error(t('adminPwWrong')), { code: 'auth/wrong-password' });
+      }
+    }
+
     // Asks for the signed-in admin's account password. Uses its own layer so an open form stays.
     function askAdminPassword() {
       return new Promise((resolve) => {
@@ -1046,7 +1103,7 @@
         layer.querySelector('form').onsubmit = async (e) => {
           e.preventDefault();
           try {
-            await reauthenticateWithCredential(auth.currentUser, EmailAuthProvider.credential(auth.currentUser.email, input.value));
+            await verifyAdminPassword(input.value);
             done(true);
           } catch (err) {
             const wrong = ['auth/wrong-password', 'auth/invalid-credential'].includes(err.code);
@@ -1204,8 +1261,22 @@
     const newestFirst = (a, b) => toDateObj(b.timestamp).getTime() - toDateObj(a.timestamp).getTime();
     const rows = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
+    const pendingUploads = {};
+    const hasPending = () => Object.values(pendingUploads).some(Boolean);
+
+    function syncText() {
+      if (!navigator.onLine) return `💾 ${t('offlineSaved')}`;
+      return hasPending() ? `⏫ ${t('uploading')}` : `☁️ ${t('synced')}`;
+    }
+    function updateSyncBadge() {
+      document.querySelectorAll('.sync-badge').forEach((el) => { el.textContent = syncText(); });
+    }
+    window.addEventListener('online', updateSyncBadge);
+    window.addEventListener('offline', updateSyncBadge);
+
     async function subscribeData() {
       clearSubscriptions();
+      Object.keys(pendingUploads).forEach((k) => delete pendingUploads[k]);
       if (!state.user) return;
       const user = state.user;
       state.role = 'loading';
@@ -1218,7 +1289,11 @@
         snapErr('Sign-in check failed')(err);
       }
 
-      const listen = (ref, next, label) => state.unsubs.push(onSnapshot(ref, next, snapErr(label)));
+      const listen = (ref, next, label) => state.unsubs.push(onSnapshot(ref, { includeMetadataChanges: true }, (snap) => {
+        pendingUploads[label] = Boolean(snap.metadata?.hasPendingWrites);
+        next(snap);
+        updateSyncBadge();
+      }, snapErr(label)));
       const onSettings = (snap) => {
         if (snap.exists()) state.settings = { ...state.settings, ...snap.data() };
         if (state.role !== 'loading') render();
@@ -1429,7 +1504,7 @@
           employeeName: emp.name || 'Employee',
           type: nextType,
           qrToken: token,
-          timestamp: serverTimestamp(),
+          timestamp: new Date(),
           source: 'kiosk',
           editedByAdmin: false,
           adminNote: ''
@@ -1923,6 +1998,7 @@
       const mode = state.authMode;
       return `
         <div class="min-h-screen flex flex-col items-center justify-center p-4 relative">
+          <span class="sync-badge text-[11px] font-semibold text-slate-300 no-print">${escapeHtml(syncText())}</span>
           <button type="button" class="theme-btn px-3 py-1.5 rounded-full bg-white/10 text-sm no-print" title="${escapeHtml(t('themeToggle'))}" aria-label="${escapeHtml(t('themeToggle'))}"></button>
           <button id="lang-btn" class="fixed top-4 ${state.lang === 'ar' ? 'left-4' : 'right-4'} glass px-4 py-2 rounded-full text-xs font-bold hover:border-emerald-400/50 transition">
             ${escapeHtml(t('langToggle'))}
@@ -2004,6 +2080,7 @@
                 <button id="resend-btn" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('verifyResend'))}</button>
               </div>` : ''}
             <div class="flex justify-center gap-3">
+              <span class="sync-badge text-[11px] font-semibold text-slate-300 no-print">${escapeHtml(syncText())}</span>
               <button type="button" class="theme-btn px-3 py-1.5 rounded-full bg-white/10 text-sm no-print" title="${escapeHtml(t('themeToggle'))}" aria-label="${escapeHtml(t('themeToggle'))}"></button>
               <button id="lang-btn" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('langToggle'))}</button>
               <button id="logout-btn" class="px-4 py-2 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-400/30 text-xs font-semibold">${escapeHtml(t('logout'))}</button>
@@ -2695,6 +2772,7 @@
               ${escapeHtml(t('save'))}
             </button>
           </form>
+          <button type="button" id="backup-btn" class="mt-4 w-full py-3 rounded-xl bg-white/10 text-sm font-bold">💾 ${escapeHtml(t('backupPc'))}</button>
         </div>`;
     }
 
@@ -2783,6 +2861,7 @@
               </div>
               <div class="flex items-center gap-2.5">
                 <button id="admin-lock-btn" class="px-3.5 py-1.5 rounded-full bg-emerald-500 text-xs font-bold">${escapeHtml(state.adminOpen ? t('adminLock') : t('adminUnlock'))}</button>
+                <span class="sync-badge text-[11px] font-semibold text-slate-300 no-print">${escapeHtml(syncText())}</span>
                 <button type="button" class="theme-btn px-3 py-1.5 rounded-full bg-white/10 text-sm no-print" title="${escapeHtml(t('themeToggle'))}" aria-label="${escapeHtml(t('themeToggle'))}"></button>
                 <button id="lang-btn" class="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold transition">${escapeHtml(t('langToggle'))}</button>
               </div>
@@ -2816,6 +2895,7 @@
               </div>
             </div>
             <div class="flex items-center gap-2">
+              <span class="sync-badge text-[11px] font-semibold text-slate-300 no-print">${escapeHtml(syncText())}</span>
               <button type="button" class="theme-btn px-3 py-1.5 rounded-full bg-white/10 text-sm no-print" title="${escapeHtml(t('themeToggle'))}" aria-label="${escapeHtml(t('themeToggle'))}"></button>
               <button id="lang-btn" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-bold">${escapeHtml(t('langToggle'))}</button>
               <button id="logout-btn" class="p-2 rounded-xl bg-rose-500/15 text-rose-300 hover:bg-rose-500/25" title="${escapeHtml(t('logout'))}">${ICONS.logout}</button>
@@ -2971,6 +3051,8 @@
       // Logout
       const logoutBtn = document.getElementById('logout-btn');
       if (logoutBtn) logoutBtn.onclick = async () => {
+        if (hasPending()) { showToast(t('waitUpload'), 'warning'); return; }
+        try { localStorage.removeItem(`wt-offline-${auth.currentUser.uid}`); } catch {}
         await stopKioskScanner();
         clearSubscriptions();
         await signOut(auth);
@@ -3243,6 +3325,17 @@
 
         // Settings tab
         if (state.adminTab === 'settings') {
+          document.getElementById('backup-btn').onclick = async () => {
+            if (!(await askAdminPassword())) return;
+            const plain = (list) => list.map((item) => Object.fromEntries(Object.entries(item).map(([k, v]) => [k, v?.toDate ? v.toDate().toISOString() : v])));
+            const data = { savedAt: new Date().toISOString(), employees: plain(state.employees), attendance: plain(state.attendance), advances: plain(state.advances) };
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+            link.download = `WorkTrack-backup-${localDay(new Date())}.json`;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+          };
+
           const logoFile = document.getElementById('set-logo-file');
           if (logoFile) {
             logoFile.onchange = async (e) => {
