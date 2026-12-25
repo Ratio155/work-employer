@@ -538,6 +538,14 @@
         jobTitle: 'Job Title / Department',
         hourlyRate: 'Rate (rate × hours ÷ 26)',
         adminPwTitle: 'Admin password',
+        maxAdvance: 'Maximum salary advance per month',
+        maxAdvanceDefault: 'Default maximum advance per month',
+        maxAdvanceHint: 'Empty = no limit, 0 = no advances',
+        maxAdvanceEmpHint: 'Empty = use the default from Settings, 0 = no advances',
+        advanceLeft: 'Available this month',
+        advanceOverLimit: 'This is more than the allowed advance',
+        advanceNoneLeft: 'No advance available this month',
+        advanceOverConfirm: 'This goes over the monthly maximum. Add it anyway?',
         endShift: 'End my shift',
         advanceSaved: 'Advance saved',
         fromScanner: 'scanner',
@@ -753,6 +761,14 @@
         jobTitle: 'المسمى الوظيفي / القسم',
         hourlyRate: 'السعر (السعر × الساعات ÷ ٢٦)',
         adminPwTitle: 'كلمة مرور المدير',
+        maxAdvance: 'أقصى سلفة في الشهر',
+        maxAdvanceDefault: 'أقصى سلفة افتراضية في الشهر',
+        maxAdvanceHint: 'فارغ = بلا حد، 0 = لا سلف',
+        maxAdvanceEmpHint: 'فارغ = استخدام الحد الافتراضي من الإعدادات، 0 = لا سلف',
+        advanceLeft: 'المتاح هذا الشهر',
+        advanceOverLimit: 'المبلغ أكبر من السلفة المسموحة',
+        advanceNoneLeft: 'لا توجد سلفة متاحة هذا الشهر',
+        advanceOverConfirm: 'هذا يتجاوز الحد الشهري. هل تريد إضافته؟',
         endShift: 'إنهاء الوردية',
         advanceSaved: 'تم حفظ السلفة',
         fromScanner: 'من الماسح',
@@ -1688,6 +1704,16 @@
     }
 
     // After a second scan: end the shift, or take a salary advance
+    // Monthly advance limit: the employee's own value, else the default. null = no limit
+    function advanceLimit(emp) {
+      const v = emp.maxAdvance ?? state.settings.maxAdvance;
+      return v === null || v === undefined || v === '' ? null : Number(v);
+    }
+    function advanceLeft(emp, month) {
+      const limit = advanceLimit(emp);
+      return limit === null ? null : Math.max(0, Math.round((limit - sumAmount(monthAdvances(emp.id, month))) * 100) / 100);
+    }
+
     function showShiftChoice(emp, endShift) {
       const root = document.getElementById('modal-root');
       let timer = null;
@@ -1695,16 +1721,20 @@
       const cancel = () => { close(); state.kioskCooldowns.delete(emp.id); };
       const arm = () => { clearTimeout(timer); timer = setTimeout(() => { if (document.getElementById('kiosk-choice')) cancel(); }, 30000); };
       playTone('success');
+      const left = advanceLeft(emp, localDay(new Date()).slice(0, 7));
+      const none = left !== null && left <= 0;
       root.innerHTML = `
         <div id="kiosk-choice" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div class="glass-strong rounded-3xl max-w-sm w-full p-6 space-y-4 text-center">
             <div class="text-xl font-extrabold text-white">${escapeHtml(emp.name)}</div>
             <div id="kc-menu" class="space-y-3">
               <button id="kc-end" class="w-full py-5 rounded-2xl bg-emerald-500 text-lg font-extrabold">${escapeHtml(t('endShift'))}</button>
-              <button id="kc-adv" class="w-full py-5 rounded-2xl bg-amber-400 text-slate-950 text-lg font-extrabold">${escapeHtml(t('addAdvance'))}</button>
+              <button id="kc-adv" ${none ? 'disabled' : ''} class="w-full py-5 rounded-2xl bg-amber-400 text-slate-950 text-lg font-extrabold ${none ? 'opacity-40 cursor-not-allowed' : ''}">${escapeHtml(t('addAdvance'))}</button>
+              ${left === null ? '' : `<p class="text-xs text-slate-300">${escapeHtml(none ? t('advanceNoneLeft') : `${t('advanceLeft')}: ${left.toFixed(2)} ${state.settings.currency}`)}</p>`}
             </div>
             <form id="kc-form" class="space-y-3 hidden">
-              <input id="kc-amount" type="number" inputmode="decimal" min="1" step="0.01" required placeholder="${escapeHtml(t('amount'))} (${escapeHtml(state.settings.currency)})" class="glass-input w-full rounded-xl px-4 py-3 text-center text-lg" />
+              ${left === null ? '' : `<p class="text-sm text-slate-300">${escapeHtml(t('advanceLeft'))}: ${left.toFixed(2)} ${escapeHtml(state.settings.currency)}</p>`}
+              <input id="kc-amount" type="number" inputmode="decimal" min="1" ${left === null ? '' : `max="${left}"`} step="0.01" required placeholder="${escapeHtml(t('amount'))} (${escapeHtml(state.settings.currency)})" class="glass-input w-full rounded-xl px-4 py-3 text-center text-lg" />
               <input id="kc-note" maxlength="120" placeholder="${escapeHtml(t('note'))}" class="glass-input w-full rounded-xl px-4 py-3 text-center text-sm" />
               <button type="submit" class="w-full py-3 rounded-xl bg-emerald-500 font-bold">${escapeHtml(t('confirm'))}</button>
             </form>
@@ -1727,6 +1757,8 @@
         if (!(amount > 0)) return;
         const note = root.querySelector('#kc-note').value.trim();
         const today = localDay(new Date());
+        const nowLeft = advanceLeft(emp, today.slice(0, 7));
+        if (nowLeft !== null && amount > nowLeft) { showToast(`${t('advanceOverLimit')} (${nowLeft.toFixed(2)} ${state.settings.currency})`, 'error'); return; }
         close();
         try {
           await addDoc(publicCol('advances'), { employeeUid: emp.id, month: today.slice(0, 7), day: Number(today.slice(8)), amount, note, source: 'kiosk', createdAt: new Date() });
@@ -2027,6 +2059,12 @@
                 </div>
               </div>
 
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('maxAdvance'))} (${escapeHtml(state.settings.currency)})</label>
+                <input name="maxAdvance" type="number" min="0" step="0.01" value="${escapeHtml(emp?.maxAdvance ?? '')}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
+                <p class="text-[11px] text-slate-400 mt-1">${escapeHtml(t('maxAdvanceEmpHint'))}</p>
+              </div>
+
               <label class="flex items-center gap-2.5 cursor-pointer pt-1">
                 <input name="active" type="checkbox" ${emp?.active !== false ? 'checked' : ''} class="w-4 h-4 rounded accent-emerald-500" />
                 <span class="text-sm font-medium text-slate-200">${escapeHtml(t('activeStatus'))}</span>
@@ -2088,6 +2126,7 @@
           phone: String(fd.get('phone') || '').trim(),
           jobTitle: String(fd.get('jobTitle') || '').trim(),
           ...(fd.has('hourlyRate') ? { hourlyRate: Number(fd.get('hourlyRate')) || 0 } : {}),
+          maxAdvance: String(fd.get('maxAdvance') ?? '').trim() === '' ? null : Number(fd.get('maxAdvance')),
           active: fd.get('active') === 'on',
           photoDataUrl: tempPhoto,
           updatedAt: serverTimestamp()
@@ -2600,6 +2639,7 @@
                 </label>
               </div>
               <p class="text-[11px] text-slate-400">${escapeHtml(t('advanceHint'))}</p>
+              ${advanceLimit(emp) === null ? '' : `<p class="text-xs text-amber-300">${escapeHtml(t('maxAdvance'))}: ${advanceLimit(emp).toFixed(2)} ${cur} · ${escapeHtml(t('advanceLeft'))}: ${advanceLeft(emp, month).toFixed(2)} ${cur}</p>`}
               <button type="submit" class="w-full py-3 rounded-xl bg-emerald-500 text-sm font-bold">${escapeHtml(t('addAdvance'))}</button>
             </form>
             ${table(['day', 'amount', 'note', 'actions'], advances.map((a) => `
@@ -2664,12 +2704,17 @@
         if (!(amount > 0)) return;
         const day = Number(document.getElementById('adv-day').value);
         const note = document.getElementById('adv-note').value.trim();
-        form.reset();
-        try {
-          await addDoc(publicCol('advances'), { employeeUid: emp.id, month, day, amount, note, createdAt: serverTimestamp() });
-        } catch (err) {
-          showToast(err.message, 'error');
-        }
+        const save = async () => {
+          form.reset();
+          try {
+            await addDoc(publicCol('advances'), { employeeUid: emp.id, month, day, amount, note, createdAt: serverTimestamp() });
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        };
+        const left = advanceLeft(emp, month);
+        if (left !== null && amount > left) showConfirmModal({ title: t('maxAdvance'), message: t('advanceOverConfirm'), confirmText: t('addAdvance'), danger: true, onConfirm: save });
+        else await save();
       };
       document.getElementById('prof-csv').onclick = async () => {
         if (!isShown(emp.id) && !(await askAdminPassword())) return;
@@ -3102,6 +3147,11 @@
               <input name="kioskAdvance" type="checkbox" class="w-5 h-5" ${s.kioskAdvance ? 'checked' : ''} />
               ${escapeHtml(t('kioskAdvance'))}
             </label>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('maxAdvanceDefault'))} (${escapeHtml(s.currency)})</label>
+              <input name="maxAdvance" type="number" min="0" step="0.01" value="${escapeHtml(s.maxAdvance ?? '')}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
+              <p class="text-[11px] text-slate-400 mt-1">${escapeHtml(t('maxAdvanceHint'))}</p>
+            </div>
 
             <button type="submit" class="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm transition">
               ${escapeHtml(t('save'))}
@@ -3856,6 +3906,7 @@
                 overtimeHoursPerDay: Number(fd.get('overtimeHoursPerDay')) || 8,
                 scanCooldownSeconds: Number(fd.get('scanCooldownSeconds')) || 10,
                 kioskAdvance: fd.get('kioskAdvance') === 'on',
+                maxAdvance: String(fd.get('maxAdvance') ?? '').trim() === '' ? null : Number(fd.get('maxAdvance')),
                 updatedAt: serverTimestamp()
               }, { merge: true });
               showToast(t('settingsSaved'), 'success');
