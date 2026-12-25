@@ -308,13 +308,14 @@
     .dot { width: 8px; height: 8px; border-radius: 50%; background: #45605a; flex: none; }
     .dot.on { background: #f2d21f; box-shadow: 0 0 8px #f2d21f; }
 
-    @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-    @keyframes grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-    .enter > div > * { animation: rise .45s ease both; }
-    .enter > div > *:nth-child(2) { animation-delay: .08s; }
-    .enter > div > *:nth-child(3) { animation-delay: .16s; }
-    .enter .pill span, .enter .track span { transform-origin: bottom; animation: grow .8s ease both; }
-    @media (prefers-reduced-motion: reduce) { .enter *, .tile { animation: none !important; transition: none !important; } }
+    .expand { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .35s ease; }
+    .expand > div { overflow: hidden; }
+    .expand.open { grid-template-rows: 1fr; }
+    .live-item { border: 1px solid transparent; border-radius: 16px; transition: border-color .25s, box-shadow .25s; }
+    .live-item.open { border-color: #f2d21f; box-shadow: 0 0 18px rgba(242,210,31,0.18); }
+    #global-loader { transition: opacity .5s ease, visibility .5s; }
+    #global-loader.hidden { display: flex !important; opacity: 0; visibility: hidden; pointer-events: none; }
+    @media (prefers-reduced-motion: reduce) { .tile, .expand, #global-loader { transition: none !important; } }
     @media print {
       .panel, .yellow-card { background: #fff !important; color: #000 !important; }
       .panel * { color: #000 !important; }
@@ -2286,13 +2287,22 @@
               ${statuses.length === 0 ? `<p class="text-sm text-slate-400 py-6 text-center">${escapeHtml(t('noEmployeesYet'))}</p>` : `
                 <div class="space-y-2 max-h-72 overflow-y-auto">
                   ${statuses.map(({ emp, isIn, last }) => `
-                    <div class="row">
+                    <div class="live-item ${state.openRow === emp.id ? 'open' : ''}">
+                    <div class="row cursor-pointer" data-expand="${escapeHtml(emp.id)}" role="button" tabindex="0">
                       ${renderAvatar(emp.photoDataUrl, emp.name, 'w-9 h-9 text-xs')}
                       <div class="min-w-0 flex-1">
                         <div class="text-sm font-semibold truncate">${escapeHtml(emp.name)}</div>
                         <div class="text-[11px] text-slate-400">${escapeHtml(isIn ? t('clockedIn') : t('clockedOut'))}${last ? ' • ' + escapeHtml(formatTime(last.timestamp)) : ''}</div>
                       </div>
                       <span class="dot ${isIn ? 'on' : ''}"></span>
+                    </div>
+                    <div class="expand ${state.openRow === emp.id ? 'open' : ''}"><div>
+                      <div class="px-3 py-3 text-xs space-y-2">
+                        <div class="flex justify-between"><span class="text-slate-400">${escapeHtml(t('hoursThisMonth'))}</span><b>${allShifts.filter((sh) => sh.empId === emp.id && localDay(sh.inLog.timestamp).slice(0, 7) === monthStr).reduce((n, sh) => n + sh.hours, 0).toFixed(2)}h</b></div>
+                        ${state.attendance.filter((l) => l.employeeUid === emp.id && localDay(l.timestamp) === todayStr).slice().reverse().map((l) => `<div class="flex justify-between"><span class="text-slate-400">${l.type === 'in' ? 'IN' : 'OUT'}</span><span class="font-mono">${escapeHtml(formatTime(l.timestamp))}</span></div>`).join('')}
+                        <button data-open-emp="${escapeHtml(emp.id)}" class="w-full py-2 rounded-xl bg-emerald-500 font-bold">${escapeHtml(t('openPage'))}</button>
+                      </div>
+                    </div></div>
                     </div>`).join('')}
                 </div>`}
             </section>
@@ -2852,29 +2862,84 @@
         </div>`;
     }
 
-    // Entrance animation only when the page changes, not on every live data update
-    let shownTab = null;
-    let justEntered = false;
-    function enterClass() {
-      justEntered = shownTab !== state.adminTab;
-      shownTab = state.adminTab;
-      return justEntered ? 'enter' : '';
+    /* ---------- motion: build-up on open, fade-out on close ----------
+       Live data updates redraw the page, so every animation is resumed from the
+       time already elapsed instead of restarting or snapping to the end. */
+    const INTRO_MS = 1800;
+    const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let shownPage = null;
+    let shownShell = false;
+    let introAt = -INTRO_MS;
+    let introFull = false;
+    let leaving = false;
+
+    const enterClass = () => '';
+
+    function playMotion() {
+      const main = document.querySelector('.app-frame main');
+      if (!main) { shownPage = null; shownShell = false; return; }
+      const page = `${state.adminTab}:${state.adminTab === 'employee' ? state.profile.id : ''}`;
+      const hasShell = Boolean(document.querySelector('.app-frame > aside'));
+      if (page !== shownPage || hasShell !== shownShell) {
+        introFull = hasShell !== shownShell; // first opening, unlock or lock: build the whole screen
+        shownPage = page;
+        shownShell = hasShell;
+        introAt = performance.now();
+      }
+      const elapsed = performance.now() - introAt;
+      if (elapsed >= INTRO_MS || reducedMotion()) return;
+
+      const run = (elements, frames, delay, step, duration = 500) => elements.forEach((el, i) => {
+        const a = el.animate(frames, { duration, delay: delay + i * step, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+        a.currentTime = elapsed;
+      });
+      const all = (selector) => [...document.querySelectorAll(selector)];
+      const up = [{ opacity: 0, transform: 'translateY(18px) scale(.98)' }, { opacity: 1, transform: 'none' }];
+
+      if (introFull) {
+        const side = document.documentElement.dir === 'rtl' ? 30 : -30;
+        run(all('.app-frame > aside'), [{ opacity: 0 }, { opacity: 1 }], 0, 0, 350);
+        run(all('.app-frame > aside .tile'), [{ opacity: 0, transform: `translateX(${side}px)` }, { opacity: 1, transform: 'none' }], 80, 55, 420);
+        run(all('.app-frame header'), [{ opacity: 0, transform: 'translateY(-16px)' }, { opacity: 1, transform: 'none' }], 120, 0, 450);
+      }
+      const base = introFull ? 300 : 0;
+      const blocks = [...main.querySelectorAll(':scope > div > *')].flatMap((el) => (el.matches('.grid') ? [...el.children] : [el]));
+      run(blocks, up, base, 90);
+      run(all('.hero .grid > *'), up, base + 200, 90);
+      run(all('main .row, main tbody tr'), [{ opacity: 0, transform: 'translateX(14px)' }, { opacity: 1, transform: 'none' }], base + 300, 35, 350);
+      run(all('.pill span, .bars .track span'), [{ transform: 'scaleY(0)', transformOrigin: 'bottom' }, { transform: 'scaleY(1)', transformOrigin: 'bottom' }], base + 350, 30, 800);
+      run(all('.split span'), [{ width: '0%' }, {}], base + 350, 0, 900);
+      sweep(base + 250);
     }
 
-    function countUp() {
-      if (!justEntered || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      justEntered = false;
-      document.querySelectorAll('[data-count]').forEach((el) => {
-        const end = Number(el.dataset.count);
-        const suffix = el.dataset.suffix || '';
-        const start = performance.now();
-        const step = (now) => {
-          const k = Math.min(1, (now - start) / 700);
-          el.textContent = Math.round(end * k) + suffix;
-          if (k < 1) requestAnimationFrame(step);
-        };
-        requestAnimationFrame(step);
-      });
+    // Numbers count up and the attendance ring fills like a gauge
+    function sweep(delay) {
+      const counters = [...document.querySelectorAll('[data-count]')];
+      const donuts = [...document.querySelectorAll('.donut')].map((el) => [el, Number(el.style.getPropertyValue('--p')) || 0]);
+      const started = introAt;
+      const frame = () => {
+        if (started !== introAt) return;
+        const k = Math.max(0, Math.min(1, (performance.now() - started - delay) / 900));
+        const eased = 1 - (1 - k) ** 3;
+        counters.forEach((el) => { el.textContent = Math.round(Number(el.dataset.count) * eased) + (el.dataset.suffix || ''); });
+        donuts.forEach(([el, end]) => el.style.setProperty('--p', end * eased));
+        if (k < 1 && counters[0]?.isConnected !== false) requestAnimationFrame(frame);
+      };
+      frame();
+    }
+
+    // Closing: the current screen fades and shrinks away before the next one builds
+    async function leave(wholeScreen, change) {
+      if (leaving) return;
+      const target = document.querySelector(wholeScreen ? '.app-frame' : '.app-frame main');
+      if (!target || reducedMotion()) { change(); return; }
+      leaving = true;
+      const out = target.animate(
+        [{ opacity: 1, transform: 'none', filter: 'brightness(1)' }, { opacity: 0, transform: 'scale(.96)', filter: 'brightness(.3)' }],
+        { duration: wholeScreen ? 320 : 200, easing: 'ease-in', fill: 'forwards' });
+      await new Promise((resolve) => setTimeout(resolve, wholeScreen ? 320 : 200));
+      leaving = false;
+      try { change(); } finally { out.cancel(); }
     }
 
     function renderAdminShell() {
@@ -3117,7 +3182,7 @@
       }
 
       bindEvents();
-      countUp();
+      playMotion();
     }
 
     function bindEvents() {
@@ -3219,9 +3284,13 @@
               await stopKioskScanner();
             }
             if (btn.dataset.tab === 'kiosk') return lockAdmin();
-            state.adminTab = btn.dataset.tab;
-            state.mobileSidebarOpen = false;
-            render();
+            if (btn.dataset.tab === state.adminTab) return;
+            leave(false, () => {
+              if (!state.adminOpen) return;
+              state.adminTab = btn.dataset.tab;
+              state.mobileSidebarOpen = false;
+              render();
+            });
           };
         });
         const mobBtn = document.getElementById('mobile-menu-btn');
@@ -3292,13 +3361,28 @@
         }
 
         if (state.adminTab === 'employee') bindEmployeePage();
+        document.querySelectorAll('[data-expand]').forEach((row) => {
+          const toggle = () => {
+            state.openRow = state.openRow === row.dataset.expand ? null : row.dataset.expand;
+            document.querySelectorAll('[data-expand]').forEach((other) => {
+              const open = other.dataset.expand === state.openRow;
+              other.parentElement.classList.toggle('open', open);
+              other.nextElementSibling.classList.toggle('open', open);
+            });
+          };
+          row.onclick = toggle;
+          row.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); toggle(); } };
+        });
         document.querySelectorAll('[data-open-emp]').forEach((b) => {
           b.onclick = () => {
-            hideSalaries();
-            state.profile = { id: b.dataset.openEmp, month: localDay(new Date()).slice(0, 7) };
-            state.adminTab = 'employee';
-            render();
-            window.scrollTo(0, 0);
+            leave(false, () => {
+              if (!state.adminOpen) return;
+              hideSalaries();
+              state.profile = { id: b.dataset.openEmp, month: localDay(new Date()).slice(0, 7) };
+              state.adminTab = 'employee';
+              render();
+              window.scrollTo(0, 0);
+            });
           };
         });
 
@@ -3524,17 +3608,25 @@
     }
 
     function lockAdmin() {
-      closeAdmin();
-      document.activeElement?.blur();
-      render();
+      if (!state.adminOpen) return;
+      document.getElementById('modal-root').innerHTML = '';
+      document.getElementById('pw-layer')?.remove();
+      leave(true, () => {
+        closeAdmin();
+        document.activeElement?.blur();
+        render();
+      });
     }
 
     async function unlockAdmin() {
       if (!(await askAdminPassword())) return;
-      state.adminOpen = true;
-      state.adminTab = 'overview';
-      armAutoLock();
-      render();
+      leave(true, () => {
+        if (state.role !== 'admin') return;
+        state.adminOpen = true;
+        state.adminTab = 'overview';
+        armAutoLock();
+        render();
+      });
     }
 
     function initAuth() {
