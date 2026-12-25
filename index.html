@@ -1200,12 +1200,25 @@
               <button type="button" data-no class="flex-1 px-4 py-2 rounded-xl bg-white/10 text-sm">${escapeHtml(t('cancel'))}</button>
               <button type="submit" class="flex-1 px-4 py-2 rounded-xl bg-emerald-500 text-sm font-bold">${escapeHtml(t('confirm'))}</button>
             </div>
+            <button type="button" data-forgot class="text-xs text-emerald-300">${escapeHtml(t('forgotPassword'))}</button>
           </form>`;
         document.body.appendChild(layer);
         const input = layer.querySelector('input');
         const done = (ok) => { layer.remove(); resolve(ok); };
         input.focus();
         layer.querySelector('[data-no]').onclick = () => done(false);
+        // The reset link only ever goes to the signed-in admin's own email
+        layer.querySelector('[data-forgot]').onclick = async (e) => {
+          const button = e.currentTarget;
+          button.disabled = true;
+          try {
+            await sendPasswordResetEmail(auth, auth.currentUser.email);
+            showToast(`${t('authErrorReset')} (${auth.currentUser.email})`, 'success');
+          } catch (err) {
+            button.disabled = false;
+            showToast(err.message, 'error');
+          }
+        };
         layer.querySelector('form').onsubmit = async (e) => {
           e.preventDefault();
           try {
