@@ -3592,7 +3592,7 @@
 
       // Auth events
       if (state.role === 'guest') {
-        document.querySelectorAll('[data-mode]').forEach((btn) => {
+        document.querySelectorAll('button[data-mode]').forEach((btn) => {
           btn.onclick = () => { state.authMode = btn.dataset.mode; render(); };
         });
         const forgotLink = document.getElementById('auth-forgot-link');
