@@ -447,7 +447,11 @@
       onAuthStateChanged,
       updateProfile,
       EmailAuthProvider,
-      reauthenticateWithCredential
+      reauthenticateWithCredential,
+      GoogleAuthProvider,
+      OAuthProvider,
+      signInWithPopup,
+      linkWithCredential
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import {
       initializeFirestore,
@@ -538,6 +542,11 @@
         jobTitle: 'Job Title / Department',
         hourlyRate: 'Rate (rate × hours ÷ 26)',
         adminPwTitle: 'Admin password',
+        orSignInWith: 'or sign in with',
+        useEmailFirst: 'This email already uses a password. Sign in with the password once to connect the accounts.',
+        noPasswordYet: 'This account has no password yet. Press Forgot Password to create one.',
+        providerOff: 'This sign-in method is not turned on in Firebase yet',
+        domainNotAllowed: 'Add this website to the authorized domains in Firebase',
         maxAdvance: 'Maximum salary advance per month',
         maxAdvanceDefault: 'Default maximum advance per month',
         maxAdvanceHint: 'Empty = no limit, 0 = no advances',
@@ -761,6 +770,11 @@
         jobTitle: 'المسمى الوظيفي / القسم',
         hourlyRate: 'السعر (السعر × الساعات ÷ ٢٦)',
         adminPwTitle: 'كلمة مرور المدير',
+        orSignInWith: 'أو سجّل الدخول عبر',
+        useEmailFirst: 'هذا البريد يستخدم كلمة مرور. سجّل الدخول بها مرة واحدة لربط الحسابين.',
+        noPasswordYet: 'لا توجد كلمة مرور لهذا الحساب بعد. اضغط نسيت كلمة المرور لإنشائها.',
+        providerOff: 'طريقة الدخول هذه غير مفعّلة في Firebase بعد',
+        domainNotAllowed: 'أضف هذا الموقع إلى النطاقات المصرح بها في Firebase',
         maxAdvance: 'أقصى سلفة في الشهر',
         maxAdvanceDefault: 'أقصى سلفة افتراضية في الشهر',
         maxAdvanceHint: 'فارغ = بلا حد، 0 = لا سلف',
@@ -1156,6 +1170,22 @@
       };
     }
 
+    async function signInWithProvider(id) {
+      const provider = id === 'google' ? new GoogleAuthProvider() : new OAuthProvider('microsoft.com');
+      provider.setCustomParameters({ prompt: 'select_account' });
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (err) {
+        if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(err.code)) return;
+        if (err.code === 'auth/account-exists-with-different-credential') {
+          const credential = (id === 'google' ? GoogleAuthProvider : OAuthProvider).credentialFromError(err);
+          state.pendingLink = credential ? { email: err.customData?.email, credential } : null;
+        }
+        const known = { 'auth/account-exists-with-different-credential': 'useEmailFirst', 'auth/operation-not-allowed': 'providerOff', 'auth/unauthorized-domain': 'domainNotAllowed' }[err.code];
+        showToast(known ? t(known) : err.message, 'error');
+      }
+    }
+
     // Online: checked by Firebase, and a salted hash is remembered for offline use
     async function hashPassword(password, salt) {
       const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
@@ -1226,7 +1256,8 @@
             done(true);
           } catch (err) {
             const wrong = ['auth/wrong-password', 'auth/invalid-credential'].includes(err.code);
-            showToast(wrong ? t('adminPwWrong') : err.message, 'error');
+            const noPassword = auth.currentUser.providerData && !auth.currentUser.providerData.some((p) => p.providerId === 'password');
+            showToast(wrong ? t(noPassword ? 'noPasswordYet' : 'adminPwWrong') : err.message, 'error');
             input.value = '';
             input.focus();
           }
@@ -2314,6 +2345,16 @@
                   ${escapeHtml(mode === 'signin' ? t('signIn') : t('createAccount'))}
                 </button>
               </form>
+
+              <div class="text-center space-y-2">
+                <div class="text-[11px] text-slate-400">${escapeHtml(t('orSignInWith'))}</div>
+                <div class="flex justify-center gap-3">
+                  ${[['google', 'Google'], ['microsoft', 'Microsoft']].map(([id, name]) => `
+                    <button type="button" data-provider="${id}" title="${name}" aria-label="${name}" class="w-11 h-11 rounded-full flex items-center justify-center shadow" style="background:#fff">
+                      <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/${id}.svg" alt="" class="w-5 h-5" />
+                    </button>`).join('')}
+                </div>
+              </div>
 
               ${mode === 'signin' ? `
                 <div class="text-center">
@@ -3616,6 +3657,10 @@
           };
         }
 
+        document.querySelectorAll('[data-provider]').forEach((btn) => {
+          btn.onclick = () => signInWithProvider(btn.dataset.provider);
+        });
+
         const authForm = document.getElementById('auth-form');
         if (authForm) {
           authForm.onsubmit = async (e) => {
@@ -3625,7 +3670,12 @@
             const password = String(fd.get('password') || '');
             try {
               if (state.authMode === 'signin') {
-                await signInWithEmailAndPassword(auth, email, password);
+                const signed = await signInWithEmailAndPassword(auth, email, password);
+                // Connect a Google / Microsoft account that was waiting for the password
+                if (state.pendingLink && state.pendingLink.email === signed.user.email) {
+                  await linkWithCredential(signed.user, state.pendingLink.credential);
+                }
+                state.pendingLink = null;
               } else {
                 const name = String(fd.get('name') || '').trim();
                 const phone = String(fd.get('phone') || '').trim();
