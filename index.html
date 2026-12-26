@@ -750,7 +750,8 @@
         verifyDone: 'I verified my email',
         verifyResend: 'Resend link',
         verifySent: 'Verification email sent.',
-        authErrorReset: 'Password reset link sent! Check your email inbox.',
+        authErrorReset: 'If this email has an account, a reset link was sent. Check Inbox and Spam.',
+        emailNotFound: 'There is no account with this email',
         welcomeBack: 'Welcome back to WorkTrack'
       },
       ar: {
@@ -970,7 +971,8 @@
         verifyDone: 'أكدت بريدي',
         verifyResend: 'إعادة إرسال الرابط',
         verifySent: 'تم إرسال رسالة التأكيد.',
-        authErrorReset: 'تم إرسال رابط استعادة كلمة المرور! تحقق من بريدك الإلكتروني.',
+        authErrorReset: 'إذا كان لهذا البريد حساب فقد أُرسل رابط الاستعادة. تحقق من الوارد والرسائل غير المرغوبة.',
+        emailNotFound: 'لا يوجد حساب بهذا البريد',
         welcomeBack: 'مرحباً بعودتك إلى WorkTrack'
       }
     };
@@ -3652,7 +3654,7 @@
               state.authMode = 'signin';
               render();
             } catch (err) {
-              showToast(err.message, 'error');
+              showToast(err.code === 'auth/user-not-found' ? t('emailNotFound') : err.message, 'error');
             }
           };
         }
