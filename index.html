@@ -12,8 +12,8 @@
       if (light) root.dataset.theme = 'light'; else delete root.dataset.theme;
     }
     (() => {
-      let mode = 'dark';
-      try { mode = localStorage.getItem('wt-theme') || 'dark'; } catch {}
+      let mode = 'light';
+      try { mode = localStorage.getItem('wt-theme') || 'light'; } catch {}
       applyTheme(mode);
       matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => applyTheme(document.documentElement.dataset.mode));
     })();
@@ -47,7 +47,7 @@
   <!-- Google Fonts: Plus Jakarta Sans (EN) & Cairo (AR) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Instrument+Serif:ital@1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
   <!-- QR Libraries: html5-qrcode (scanner) & qrcodejs (generator) -->
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
@@ -405,6 +405,104 @@
       table th, table td { white-space: nowrap; }
     }
     @media (prefers-reduced-motion: reduce) { .drawer, .drawer-shade { transition: none !important; } }
+    /* ============================
+       WORKSPACE SKIN
+    ============================ */
+    :root { --deep: #0b2a24; --mint: #93dfba; --peach: #f6a877; }
+    .serif { font-family: 'Instrument Serif', 'Cairo', Georgia, serif; font-style: italic; font-weight: 400; }
+    .panel { border-radius: 18px; }
+    html .bg-scene { background: linear-gradient(115deg, #c9e6da, #e8efee 50%, #f3e3d4); }
+    html:not([data-theme="light"]) .bg-scene { background: #05140f; }
+    @media screen {
+      html[data-theme="light"] .app-frame { background: linear-gradient(115deg, #c6e5d9 0%, #e7eeed 48%, #f4e5d7 100%); }
+      html[data-theme="light"] .panel, html[data-theme="light"] .panel.dark, html[data-theme="light"] .hero { border-color: transparent; box-shadow: 0 10px 28px rgba(15,70,55,0.09); }
+      html[data-theme="light"] .app-frame header.glass { background: transparent; box-shadow: none; }
+    }
+    .yellow-card, html[data-theme="light"] .yellow-card { background: #ffd8c0; color: #3a1d0b; }
+    .bars .track span.alt, html[data-theme="light"] .bars .track span.alt { background: var(--peach); }
+    .split { background: var(--peach); }
+    .live-item.open { border-color: var(--peach); box-shadow: 0 0 18px rgba(246,168,119,0.25); }
+    .dot.on { background: #2fbf84; box-shadow: 0 0 8px #2fbf84; }
+    button { transition: transform .18s ease, background-color .2s ease, opacity .2s; }
+    button:active:not(:disabled) { transform: scale(.96); }
+    @media (hover: hover) { .panel { transition: translate .25s ease, box-shadow .25s ease; } .panel:hover { translate: 0 -2px; } }
+
+    /* sidebar: dark in both themes */
+    html .app-frame > aside { background: var(--deep) !important; color: #dff5ec; }
+    html .app-frame > aside .text-white { color: #fff; }
+    html .app-frame > aside .text-emerald-300 { color: var(--mint); }
+    html .app-frame > aside .tile { background: transparent; border-color: transparent; color: #a9cdc0; }
+    html .app-frame > aside .tile.on { background: var(--mint); color: #0c1f17; box-shadow: 0 0 18px rgba(147,223,186,0.45); }
+    html .app-frame > aside #logout-btn { color: #ffb4a6; }
+    @media (min-width: 1024px) {
+      html .app-frame > aside { position: sticky; top: 16px; align-self: flex-start; width: 74px; flex: none; height: calc(100vh - 72px); min-height: 440px; margin: 16px 0; margin-inline-start: 16px; border: 0; border-radius: 999px; box-shadow: 0 18px 40px rgba(7,40,32,0.28); }
+      .app-frame > aside > div:first-child { justify-content: center; padding: 18px 0 10px; border: 0; }
+      .app-frame > aside > div:first-child > div:last-child { display: none; }
+      .app-frame > aside nav { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 0; overflow: visible; }
+      html .app-frame > aside .tile { position: relative; width: 46px; height: 46px; min-height: 0; padding: 0; border-radius: 50%; }
+      html .app-frame > aside .tile:hover:not(.on) { background: rgba(255,255,255,0.1); }
+      .app-frame > aside .tile span { position: absolute; inset-inline-start: calc(100% + 18px); top: 50%; translate: 0 -50%; white-space: nowrap; background: var(--deep); color: #fff; font-size: 11px; padding: 5px 10px; border-radius: 8px; opacity: 0; pointer-events: none; transition: opacity .18s; z-index: 50; }
+      .app-frame > aside .tile:hover span, .app-frame > aside .tile:focus-visible span { opacity: 1; }
+      .app-frame > aside .tile.on::after { content: ''; position: absolute; inset-inline-end: -19px; top: 15px; width: 8px; height: 16px; background: var(--deep); border-radius: 0 9px 9px 0; }
+      [dir="rtl"] .app-frame > aside .tile.on::after { border-radius: 9px 0 0 9px; }
+      .app-frame > aside > div:last-child { padding: 10px 0 18px; border: 0; display: flex; justify-content: center; }
+      html .app-frame > aside #logout-btn { width: 42px; height: 42px; padding: 0; border-radius: 50%; }
+      .app-frame > aside #logout-btn span { display: none; }
+    }
+
+    @media (min-width: 1024px) { .app-frame header { position: static; } }
+    @media screen { html[data-theme="light"] body { background: #dbece6; } }
+    .ov .pill { width: 100%; max-width: 22px; }
+    .ov .pill-row > div { flex: 1; min-width: 0; }
+
+    /* headline banner */
+    .banner { background: radial-gradient(120% 160% at 100% 0%, #17493c, var(--deep) 60%); color: #fff; border-radius: 20px; padding: 22px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+    .banner h2 { font-size: clamp(22px, 3.2vw, 32px); font-weight: 600; line-height: 1.25; }
+    .banner h2 .serif { color: #ffd2b5; font-size: 1.18em; }
+    .banner p { color: #a9cdc0; font-size: 12px; margin-top: 6px; }
+    .ch { display: inline-block; white-space: pre; }
+    .pill-btn { background: var(--peach); color: #2a1206; font-weight: 800; font-size: 12px; border-radius: 999px; padding: 9px 16px; }
+    .stack { display: flex; }
+    .stack > * { margin-inline-start: -10px; border: 2px solid var(--deep); border-radius: 50%; }
+    .chip { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 5px 11px; background: rgba(255,255,255,0.1); }
+
+    /* overview layout */
+    .ov { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+    .ov-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .ov-3 { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+    @media (min-width: 768px) { .ov-3 { grid-template-columns: 1.3fr 1fr 1.1fr; } .ov-2 { grid-template-columns: 1.3fr 1fr; } }
+    @media (min-width: 1280px) { .ov { grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr); } }
+    .faces { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 6px; margin-top: 14px; }
+    .face { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; font-size: 11px; font-weight: 600; }
+    .face i { position: relative; display: block; }
+    .face i .dot { position: absolute; bottom: 1px; inset-inline-end: 1px; border: 2px solid #fff; width: 11px; height: 11px; }
+    .face b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .big { font-size: 34px; font-weight: 600; letter-spacing: -0.5px; line-height: 1.2; }
+    .meter { display: flex; gap: 3px; margin-top: 10px; }
+    .meter i { flex: 1; height: 16px; border-radius: 3px; background: rgba(120,150,140,0.22); }
+    .meter i.on { background: #1f8a68; }
+    .mini { border-radius: 14px; padding: 12px; text-align: center; background: rgba(120,160,145,0.12); }
+    .dark-card { background: var(--deep); color: #fff; border-radius: 18px; padding: 18px; }
+    .dark-card button { background: rgba(255,255,255,0.12) !important; color: #fff !important; }
+    .strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; margin-top: 12px; }
+    .strip div { border-radius: 12px; padding: 7px 0; font-size: 10px; }
+    .strip div b { display: block; font-size: 13px; }
+    .strip div.today { background: var(--deep); color: #fff; }
+
+    /* rolling numbers */
+    .odo { display: inline-flex; direction: ltr; line-height: 1.2em; height: 1.2em; overflow: hidden; vertical-align: bottom; }
+    .odo > span { display: block; }
+    .odo > span > span { display: block; height: 1.2em; }
+
+    /* opening screen */
+    #splash { position: fixed; inset: 0; z-index: 9500; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: radial-gradient(circle at 50% 50%, #123c33 0%, #07201b 45%, #051712 100%); color: #cdeee0; }
+    #splash .splash-logo { width: 84px; height: 84px; animation: splashPop .8s cubic-bezier(.2,1.4,.4,1) both; filter: drop-shadow(0 0 22px rgba(147,223,186,0.45)); }
+    #splash .splash-logo svg { width: 100%; height: 100%; }
+    #splash .splash-sub { font-size: 20px; animation: splashUp .7s .45s ease both; }
+    @keyframes splashPop { from { opacity: 0; transform: scale(.4) rotate(-25deg); } }
+    @keyframes splashUp { from { opacity: 0; transform: translateY(10px); } }
+    @media (prefers-reduced-motion: reduce) { #splash { display: none; } .panel, button { transition: none !important; } }
+    @media print { #splash { display: none !important; } .banner, .dark-card { background: #fff !important; color: #000 !important; } }
   </style>
   <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');</script>
 </head>
@@ -412,6 +510,11 @@
   <!-- Animated Background Scene -->
   <div class="bg-scene no-print" aria-hidden="true">
       </div>
+
+  <div id="splash" aria-hidden="true"><div class="splash-logo" id="splash-logo"></div><div class="splash-sub serif">QR Attendance &amp; Payroll</div></div>
+  <script>
+    (() => { const el = document.getElementById('splash'); el.onclick = () => el.remove(); setTimeout(() => el.remove(), 8000); })();
+  </script>
 
   <!-- Toast Notification Stack -->
   <div id="toast-container" class="fixed top-4 right-4 z-[9999] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none no-print px-2"></div>
@@ -542,6 +645,9 @@
         jobTitle: 'Job Title / Department',
         hourlyRate: 'Rate (rate × hours ÷ 26)',
         adminPwTitle: 'Admin password',
+        heroA: 'Every shift', heroB: 'counts', heroC: 'for your team',
+        heroAdd: 'Add employee', heroIn: 'in now', teamTitle: 'Team', todayTitle: 'Today',
+        regularHours: 'Regular', extraHours: 'Overtime',
         orSignInWith: 'or sign in with',
         useEmailFirst: 'This email already uses a password. Sign in with the password once to connect the accounts.',
         noPasswordYet: 'This account has no password yet. Press Forgot Password to create one.',
@@ -771,6 +877,9 @@
         jobTitle: 'المسمى الوظيفي / القسم',
         hourlyRate: 'السعر (السعر × الساعات ÷ ٢٦)',
         adminPwTitle: 'كلمة مرور المدير',
+        heroA: 'كل وردية', heroB: 'لها قيمتها', heroC: 'عند فريقك',
+        heroAdd: 'إضافة موظف', heroIn: 'حاضرون الآن', teamTitle: 'الفريق', todayTitle: 'اليوم',
+        regularHours: 'أساسي', extraHours: 'إضافي',
         orSignInWith: 'أو سجّل الدخول عبر',
         useEmailFirst: 'هذا البريد يستخدم كلمة مرور. سجّل الدخول بها مرة واحدة لربط الحسابين.',
         noPasswordYet: 'لا توجد كلمة مرور لهذا الحساب بعد. اضغط نسيت كلمة المرور لإنشائها.',
@@ -2435,40 +2544,56 @@
 
       const name = state.user?.displayName || (state.user?.email || '').split('@')[0];
       const hello = new Date().getHours() < 12 ? t('goodMorning') : t('goodEvening');
-      const stat = (label, value) => `
-        <div class="stat">
-          <div class="text-xs text-slate-400">${escapeHtml(label)}</div>
-          <div class="text-3xl font-bold mt-1 text-white" data-count="${value}">${value}</div>
-          <div class="ticks"></div>
-        </div>`;
+      const monthShifts = allShifts.filter((sh) => localDay(sh.inLog.timestamp).slice(0, 7) === monthStr);
+      const regular = monthShifts.reduce((n, sh) => n + (sh.regularHours || 0), 0);
+      const extra = monthShifts.reduce((n, sh) => n + (sh.overtimeHours || 0), 0);
+      const share = monthHours ? (regular / monthHours) * 100 : 0;
+      const faces = [...statuses].filter((x) => x.emp.active !== false).sort((a, b) => Number(b.isIn) - Number(a.isIn));
+      const strip = [6, 5, 4, 3, 2, 1, 0].map((n) => daysAgo(n));
 
       return `
-        <div class="space-y-4">
+        <div class="space-y-3.5">
           ${salaryReminder()}
-          <section class="panel hero">
-            <h2 class="text-2xl sm:text-3xl font-semibold text-white">${escapeHtml(hello)}, ${escapeHtml(name)}!</h2>
-            <p class="text-xs text-slate-400 mt-1">${escapeHtml(new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</p>
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-5 items-end">
-              ${stat(t('totalEmployees'), staff.length)}
-              <div class="yellow-card">
-                <div class="text-xs font-semibold">${escapeHtml(t('attendanceToday'))}</div>
-                <div class="flex items-center gap-3 mt-2">
-                  <div class="donut" style="--p:${todayRate}"></div>
-                  <div class="text-xs space-y-1">
-                    <div><b class="text-lg" data-count="${todayRate}" data-suffix="%">${todayRate}%</b> ${escapeHtml(t('present'))}</div>
-                    <div><b>${active.length ? 100 - todayRate : 0}%</b> ${escapeHtml(t('absent'))}</div>
-                  </div>
+          <div class="ov">
+            <div class="ov-col">
+              <section class="banner" data-rise>
+                <div>
+                  <h2 data-letters>${letters(t('heroA'))} <span class="serif">${letters(t('heroB'))}</span> ${letters(t('heroC'))}</h2>
+                  <p>${escapeHtml(hello)}, ${escapeHtml(name)} · ${escapeHtml(new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
                 </div>
-              </div>
-              ${stat(t('currentlyClockedIn'), inNow)}
-              ${stat(t('newJoiners'), newThisMonth)}
-            </div>
-          </section>
+                <div class="flex flex-wrap items-center gap-3">
+                  <div class="stack">${faces.slice(0, 4).map(({ emp }) => renderAvatar(emp.photoDataUrl, emp.name, 'w-9 h-9 text-xs')).join('')}</div>
+                  <span class="chip">● ${inNow} ${escapeHtml(t('heroIn'))}</span>
+                  <button id="ov-add" class="pill-btn">+ ${escapeHtml(t('heroAdd'))}</button>
+                </div>
+              </section>
 
-          <div class="grid grid-cols-1 lg:grid-cols-5 gap-4">
-            <section class="panel lg:col-span-2">
+              <div class="ov-3">
+                <section class="panel" data-rise>
+                  <h3 class="font-semibold">${escapeHtml(t('teamTitle'))} <span class="text-xs text-emerald-300">${staff.length}</span></h3>
+                  ${faces.length === 0 ? `<p class="text-sm text-slate-400 py-6 text-center">${escapeHtml(t('noEmployeesYet'))}</p>` : `
+                    <div class="faces">
+                      ${faces.slice(0, 6).map(({ emp, isIn }) => `
+                        <button class="face" data-open-emp="${escapeHtml(emp.id)}">
+                          <i>${renderAvatar(emp.photoDataUrl, emp.name, 'w-12 h-12 text-sm')}<span class="dot ${isIn ? 'on' : ''}"></span></i>
+                          <b>${escapeHtml(String(emp.name || '').split(' ')[0])}</b>
+                        </button>`).join('')}
+                    </div>
+                    ${faces.length > 6 ? `<button data-tab="employees" class="w-full mt-3 text-xs font-bold text-emerald-300">+${faces.length - 6}</button>` : ''}`}
+                </section>
+
+                <section class="panel" data-rise>
+                  <div class="text-xs text-slate-400">${escapeHtml(t('hoursThisMonth'))}</div>
+                  <div class="big mt-1"><span data-count>${monthHours.toFixed(1)}h</span></div>
+                  <div class="split mt-4" dir="ltr"><span style="width:${share}%"></span></div>
+                  <div class="flex justify-between text-[11px] text-slate-400 mt-2">
+                    <span>● ${escapeHtml(t('regularHours'))} ${regular.toFixed(1)}h</span><span>● ${escapeHtml(t('extraHours'))} ${extra.toFixed(1)}h</span>
+                  </div>
+                </section>
+
+                <section class="panel" data-rise>
               <h3 class="font-semibold">${escapeHtml(t('weekRate'))}</h3>
-              <div class="flex justify-between gap-2 mt-5" dir="ltr">
+              <div class="pill-row flex justify-between gap-1 mt-5" dir="ltr">
                 ${week.map((d) => `
                   <div class="flex flex-col items-center gap-2" title="${d.value}%">
                     <div class="pill"><span style="height:${d.value}%"></span></div>
@@ -2476,9 +2601,33 @@
                     <div class="text-[11px] font-semibold">${d.value}%</div>
                   </div>`).join('')}
               </div>
-            </section>
+                </section>
+              </div>
 
-            <section class="panel lg:col-span-3">
+              <div class="ov-3 ov-2">
+                <section class="panel" data-rise>
+                  <div class="flex items-center justify-between"><h3 class="font-semibold">${escapeHtml(t('todayTitle'))}</h3><span class="text-xs text-slate-400">${escapeHtml(t('attendanceToday'))}</span></div>
+                  <div class="big mt-1"><span data-count>${todayRate}%</span> <span class="text-xs text-slate-400 font-normal">${escapeHtml(t('present'))}</span></div>
+                  <div class="meter" dir="ltr">${Array.from({ length: 24 }, (_, i) => `<i class="${i < Math.round((todayRate / 100) * 24) ? 'on' : ''}"></i>`).join('')}</div>
+                  <div class="grid grid-cols-3 gap-2 mt-4">
+                    <div class="mini"><div class="text-2xl font-bold"><span data-count>${inNow}</span></div><div class="text-[11px] text-slate-400">${escapeHtml(t('currentlyClockedIn'))}</div></div>
+                    <div class="mini"><div class="text-2xl font-bold"><span data-count>${staff.length}</span></div><div class="text-[11px] text-slate-400">${escapeHtml(t('totalEmployees'))}</div></div>
+                    <div class="mini"><div class="text-2xl font-bold"><span data-count>${newThisMonth}</span></div><div class="text-[11px] text-slate-400">${escapeHtml(t('newJoiners'))}</div></div>
+                  </div>
+                  <div class="flex justify-between text-[11px] text-slate-400 mt-3"><span>${escapeHtml(t('active'))}: ${active.length}</span><span>${escapeHtml(t('suspended'))}: ${staff.length - active.length}</span></div>
+                </section>
+
+                <section class="dark-card flex flex-col justify-between gap-4" data-rise>
+                  <div class="text-xs" style="color:#a9cdc0">${escapeHtml(t('estimatedPayroll'))}</div>
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="big">${escapeHtml(masked('*', payroll.toFixed(0)))} <span class="text-sm">${escapeHtml(state.settings.currency)}</span></div>
+                    ${eyeButton('*')}
+                  </div>
+                  <button data-tab="payroll" class="pill-btn self-start" style="background:var(--mint)!important;color:#0c1f17!important">${escapeHtml(t('navPayroll'))} →</button>
+                </section>
+              </div>
+
+              <section class="panel" data-rise>
               <div class="flex items-start justify-between gap-3">
                 <h3 class="font-semibold">${escapeHtml(t('hoursTrend'))}</h3>
                 <div class="text-end">
@@ -2493,27 +2642,17 @@
                     <small>${d.label}</small>
                   </div>`).join('')}
               </div>
-            </section>
-          </div>
+              </section>
+            </div>
 
-          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <section class="panel">
-              <h3 class="font-semibold">${escapeHtml(t('staffStatus'))}</h3>
-              <div class="split mt-4"><span style="width:${staff.length ? (active.length / staff.length) * 100 : 0}%"></span></div>
-              <div class="grid grid-cols-2 gap-3 mt-4">
-                <div><div class="text-xs text-slate-400">${escapeHtml(t('active'))}</div><div class="text-2xl font-bold">${active.length}</div></div>
-                <div><div class="text-xs text-slate-400">${escapeHtml(t('suspended'))}</div><div class="text-2xl font-bold text-amber-300">${staff.length - active.length}</div></div>
-              </div>
-              <div class="mt-4 pt-4 border-t border-white/10">
-                <div class="text-xs text-slate-400">${escapeHtml(t('estimatedPayroll'))}</div>
-                <div class="flex items-center justify-between gap-2 mt-1">
-                  <div class="text-2xl font-bold">${escapeHtml(masked('*', payroll.toFixed(0)))} ${escapeHtml(state.settings.currency)}</div>
-                  ${eyeButton('*')}
+            <div class="ov-col">
+              <section class="panel" data-rise>
+                <h3 class="text-lg font-semibold">${escapeHtml(new Date().toLocaleDateString(locale, { month: 'long', year: 'numeric' }))}</h3>
+                <div class="strip">
+                  ${strip.map((d, i) => `<div class="${i === 6 ? 'today' : ''}">${escapeHtml(d.toLocaleDateString(locale, { weekday: 'short' }))}<b>${d.getDate()}</b></div>`).join('')}
                 </div>
-              </div>
-            </section>
-
-            <section class="panel">
+              </section>
+            <section class="panel" data-rise>
               <h3 class="font-semibold mb-3">${escapeHtml(t('liveStatus'))}</h3>
               ${statuses.length === 0 ? `<p class="text-sm text-slate-400 py-6 text-center">${escapeHtml(t('noEmployeesYet'))}</p>` : `
                 <div class="space-y-2 max-h-72 overflow-y-auto">
@@ -2538,7 +2677,7 @@
                 </div>`}
             </section>
 
-            <section class="panel dark">
+            <section class="panel" data-rise>
               <h3 class="font-semibold mb-3">${escapeHtml(t('recentScans'))}</h3>
               ${state.attendance.length === 0 ? `<p class="text-sm text-slate-400 py-6 text-center">${escapeHtml(t('noScansYet'))}</p>` : `
                 <div class="space-y-2 max-h-72 overflow-y-auto">
@@ -2552,6 +2691,7 @@
                     </div>`).join('')}
                 </div>`}
             </section>
+            </div>
           </div>
         </div>`;
     }
@@ -3221,7 +3361,7 @@
     /* ---------- motion: build-up on open, fade-out on close ----------
        Live data updates redraw the page, so every animation is resumed from the
        time already elapsed instead of restarting or snapping to the end. */
-    const INTRO_MS = 1800;
+    const INTRO_MS = 2200;
     const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
     let shownPage = null;
     let shownShell = false;
@@ -3230,6 +3370,52 @@
     let leaving = false;
 
     const enterClass = () => '';
+
+    // Headline letters appear one by one. Arabic goes word by word so the letters stay joined
+    function letters(text) {
+      const parts = /[\u0600-\u06FF]/.test(text) ? String(text).split(/(\s+)/) : Array.from(String(text));
+      return parts.map((c) => `<span class="ch">${escapeHtml(c)}</span>`).join('');
+    }
+
+    // Opening screen: logo flies to the corner, then a circle opens into the app
+    const openedAt = performance.now();
+    let splashDone = false;
+    const splashLogo = document.getElementById('splash-logo');
+    if (splashLogo) splashLogo.innerHTML = WORKTRACK_LOGO_SVG;
+
+    function revealSplash() {
+      if (splashDone) return;
+      splashDone = true;
+      const splash = document.getElementById('splash');
+      if (!splash) return;
+      if (reducedMotion()) { splash.remove(); return; }
+      setTimeout(() => {
+        const logo = document.getElementById('splash-logo');
+        const box = logo.getBoundingClientRect();
+        const x = document.documentElement.dir === 'rtl' ? innerWidth - 54 : 54;
+        const y = 54;
+        splash.querySelector('.splash-sub').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' });
+        logo.style.animation = 'none';
+        logo.animate([{ transform: 'none' }, { transform: `translate(${x - (box.left + box.width / 2)}px, ${y - (box.top + box.height / 2)}px) scale(.5)` }],
+          { duration: 450, easing: 'cubic-bezier(.6,0,.2,1)', fill: 'forwards' });
+        setTimeout(() => {
+          splash.style.pointerEvents = 'none';
+          shownPage = null;
+          playMotion(); // the cards build while the circle opens
+          logo.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' });
+          const reach = Math.hypot(innerWidth, innerHeight);
+          const from = performance.now();
+          const grow = () => {
+            const k = Math.min(1, (performance.now() - from) / 850);
+            const r = reach * k * k;
+            const mask = `radial-gradient(circle at ${x}px ${y}px, transparent ${r}px, #000 ${r + 1.5}px)`;
+            splash.style.webkitMaskImage = splash.style.maskImage = mask;
+            if (k < 1) requestAnimationFrame(grow); else splash.remove();
+          };
+          grow();
+        }, 450);
+      }, Math.max(0, 1400 - (performance.now() - openedAt)));
+    }
 
     function playMotion() {
       const main = document.querySelector('.app-frame main');
@@ -3259,29 +3445,35 @@
         run(all('.app-frame header'), [{ opacity: 0, transform: 'translateY(-16px)' }, { opacity: 1, transform: 'none' }], 120, 0, 450);
       }
       const base = introFull ? 300 : 0;
-      const blocks = [...main.querySelectorAll(':scope > div > *')].flatMap((el) => (el.matches('.grid') ? [...el.children] : [el]));
-      run(blocks, up, base, 90);
-      run(all('.hero .grid > *'), up, base + 200, 90);
+      const marked = all('.app-frame main [data-rise]');
+      const blocks = marked.length ? marked : [...main.querySelectorAll(':scope > div > *')].flatMap((el) => (el.matches('.grid') ? [...el.children] : [el]));
+      run(blocks, up, base, 75);
+      run(all('.app-frame header h1, [data-letters] .ch'), [{ opacity: 0, transform: 'translateY(.45em)' }, { opacity: 1, transform: 'none' }], base + 150, 28, 320);
+      run(all('.faces .face, .strip > div, .mini'), up, base + 320, 45, 380);
+      run(all('.meter i'), [{ opacity: 0, transform: 'scaleY(.2)' }, { opacity: 1, transform: 'none' }], base + 400, 22, 260);
       run(all('main .row, main tbody tr'), [{ opacity: 0, transform: 'translateX(14px)' }, { opacity: 1, transform: 'none' }], base + 300, 35, 350);
       run(all('.pill span, .bars .track span'), [{ transform: 'scaleY(0)', transformOrigin: 'bottom' }, { transform: 'scaleY(1)', transformOrigin: 'bottom' }], base + 350, 30, 800);
       run(all('.split span'), [{ width: '0%' }, {}], base + 350, 0, 900);
       sweep(base + 250);
     }
 
-    // Numbers count up and the attendance ring fills like a gauge
+    // Numbers roll into place like a counter
     function sweep(delay) {
-      const counters = [...document.querySelectorAll('[data-count]')];
-      const donuts = [...document.querySelectorAll('.donut')].map((el) => [el, Number(el.style.getPropertyValue('--p')) || 0]);
-      const started = introAt;
-      const frame = () => {
-        if (started !== introAt) return;
-        const k = Math.max(0, Math.min(1, (performance.now() - started - delay) / 900));
-        const eased = 1 - (1 - k) ** 3;
-        counters.forEach((el) => { el.textContent = Math.round(Number(el.dataset.count) * eased) + (el.dataset.suffix || ''); });
-        donuts.forEach(([el, end]) => el.style.setProperty('--p', end * eased));
-        if (k < 1 && counters[0]?.isConnected !== false) requestAnimationFrame(frame);
-      };
-      frame();
+      const elapsed = performance.now() - introAt;
+      document.querySelectorAll('[data-count]').forEach((el) => {
+        const final = el.dataset.final || el.textContent;
+        el.dataset.final = final;
+        el.setAttribute('aria-label', final);
+        el.innerHTML = `<span class="odo" aria-hidden="true">${Array.from(final, (c) => (/\d/.test(c)
+          ? `<span data-digit="${c}">${Array.from({ length: 20 }, (_, i) => `<span>${i % 10}</span>`).join('')}</span>`
+          : `<span><span>${escapeHtml(c)}</span></span>`)).join('')}</span>`;
+        el.querySelectorAll('[data-digit]').forEach((column, i) => {
+          const a = column.animate([{ transform: 'translateY(0)' }, { transform: `translateY(-${(10 + Number(column.dataset.digit)) * 1.2}em)` }],
+            { duration: 1000, delay: delay + i * 90, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'both' });
+          a.currentTime = elapsed;
+        });
+        setTimeout(() => { el.textContent = final; }, Math.max(0, delay + 1500 - elapsed));
+      });
     }
 
     // Closing: the current screen fades and shrinks away before the next one builds
@@ -3403,7 +3595,7 @@
               </div>
               <nav class="flex-1 p-3 grid grid-cols-2 gap-2.5 content-start overflow-y-auto">
                 ${tabs.map((tab) => `
-                  <button data-tab="${tab.id}" class="tile ${state.adminTab === tab.id || (state.adminTab === 'employee' && tab.id === 'employees') ? 'on' : ''}">
+                  <button data-tab="${tab.id}" aria-label="${escapeHtml(tab.label)}" class="tile ${state.adminTab === tab.id || (state.adminTab === 'employee' && tab.id === 'employees') ? 'on' : ''}">
                     ${tab.icon}
                     <span>${escapeHtml(tab.label)}</span>
                   </button>`).join('')}
@@ -3573,6 +3765,7 @@
         return;
       }
       loader.classList.add('hidden');
+      revealSplash();
 
       const active = document.activeElement;
       if (state.role === 'admin' && state.adminTab === 'settings' && active?.closest?.('#settings-form')) return;
@@ -3611,6 +3804,9 @@
     }
 
     function bindEvents() {
+      const overviewAdd = document.getElementById('ov-add');
+      if (overviewAdd) overviewAdd.onclick = () => openEmployeeModal();
+
       // Language toggle
       const langBtn = document.getElementById('lang-btn');
       if (langBtn) langBtn.onclick = toggleLanguage;
