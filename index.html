@@ -554,7 +554,8 @@
       GoogleAuthProvider,
       OAuthProvider,
       signInWithPopup,
-      linkWithCredential
+      linkWithCredential,
+      updatePassword
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import {
       initializeFirestore,
@@ -645,6 +646,61 @@
         jobTitle: 'Job Title / Department',
         hourlyRate: 'Rate (rate × hours ÷ 26)',
         adminPwTitle: 'Admin password',
+        secCompany: 'Company',
+        secAttendance: 'Attendance',
+        secPayroll: 'Payroll',
+        secScanner: 'Scanner',
+        secAppearance: 'Appearance',
+        secSecurity: 'Security',
+        secData: 'Backup',
+        forEveryone: 'Applies to the whole company',
+        forDevice: 'Applies to this device only',
+        lastUpdated: 'Last updated',
+        undoChanges: 'Cancel changes',
+        companyAddress: 'Address',
+        companyPhone: 'Phone',
+        companyEmail: 'Email',
+        shiftStart: 'Shift start',
+        graceMinutes: 'Grace period (minutes)',
+        workingDays: 'Working days',
+        allowManual: 'Allow adding and editing attendance by hand',
+        needReason: 'Require a reason for manual changes',
+        manualOff: 'Manual changes are turned off in Settings',
+        lateWord: 'Late',
+        lateToday: 'late today',
+        dayOff: 'Day off',
+        formulaTitle: 'Salary formula (locked)',
+        formulaText: 'Hourly rate × month hours ÷ 26, minus advances',
+        allowAdvances: 'Allow salary advances',
+        advancesOff: 'Salary advances are turned off in Settings',
+        soundOn: 'Play a sound on scan',
+        vibrateOn: 'Vibrate on scan (Android phones)',
+        showPhoto: 'Show employee photo after a scan',
+        autoLockMin: 'Lock admin screen after (minutes)',
+        themeLabel: 'Theme',
+        optLight: 'Light',
+        optDark: 'Dark',
+        optAuto: 'Same as device',
+        languageLabel: 'Language',
+        textSize: 'Text size',
+        sizeSmall: 'Small',
+        sizeMedium: 'Medium',
+        sizeLarge: 'Large',
+        lessMotion: 'Reduce animations',
+        startPage: 'Page to open after unlocking',
+        changePassword: 'Change admin password',
+        currentPw: 'Current password',
+        newPw: 'New password (8 characters or more)',
+        repeatPw: 'Repeat new password',
+        pwMismatch: 'The two new passwords are different',
+        pwChanged: 'Password changed',
+        copyWord: 'Copy',
+        copied: 'Copied',
+        excelBackup: 'Download Excel backup',
+        lastBackup: 'Last backup on this device',
+        neverWord: 'Never',
+        backupWarn: 'Backups contain salaries and personal details. Keep them somewhere private.',
+        pickDay: 'Choose at least one working day',
         heroA: 'Every shift', heroB: 'counts', heroC: 'for your team',
         heroAdd: 'Add employee', heroIn: 'in now', teamTitle: 'Team', todayTitle: 'Today',
         regularHours: 'Regular', extraHours: 'Overtime',
@@ -877,6 +933,61 @@
         jobTitle: 'المسمى الوظيفي / القسم',
         hourlyRate: 'السعر (السعر × الساعات ÷ ٢٦)',
         adminPwTitle: 'كلمة مرور المدير',
+        secCompany: 'الشركة',
+        secAttendance: 'الحضور',
+        secPayroll: 'الرواتب',
+        secScanner: 'الماسح',
+        secAppearance: 'المظهر',
+        secSecurity: 'الأمان',
+        secData: 'النسخ الاحتياطي',
+        forEveryone: 'ينطبق على الشركة كلها',
+        forDevice: 'ينطبق على هذا الجهاز فقط',
+        lastUpdated: 'آخر تحديث',
+        undoChanges: 'إلغاء التغييرات',
+        companyAddress: 'العنوان',
+        companyPhone: 'الهاتف',
+        companyEmail: 'البريد الإلكتروني',
+        shiftStart: 'بداية الوردية',
+        graceMinutes: 'فترة السماح (دقائق)',
+        workingDays: 'أيام العمل',
+        allowManual: 'السماح بإضافة وتعديل الحضور يدويًا',
+        needReason: 'طلب سبب عند التعديل اليدوي',
+        manualOff: 'التعديل اليدوي متوقف من الإعدادات',
+        lateWord: 'متأخر',
+        lateToday: 'متأخرون اليوم',
+        dayOff: 'يوم إجازة',
+        formulaTitle: 'معادلة الراتب (ثابتة)',
+        formulaText: 'سعر الساعة × ساعات الشهر ÷ 26 ثم طرح السلف',
+        allowAdvances: 'السماح بالسلف',
+        advancesOff: 'السلف متوقفة من الإعدادات',
+        soundOn: 'تشغيل صوت عند المسح',
+        vibrateOn: 'اهتزاز عند المسح (هواتف أندرويد)',
+        showPhoto: 'إظهار صورة الموظف بعد المسح',
+        autoLockMin: 'قفل شاشة المدير بعد (دقائق)',
+        themeLabel: 'السمة',
+        optLight: 'فاتح',
+        optDark: 'داكن',
+        optAuto: 'مثل الجهاز',
+        languageLabel: 'اللغة',
+        textSize: 'حجم الخط',
+        sizeSmall: 'صغير',
+        sizeMedium: 'متوسط',
+        sizeLarge: 'كبير',
+        lessMotion: 'تقليل الحركة',
+        startPage: 'الصفحة التي تفتح بعد فتح القفل',
+        changePassword: 'تغيير كلمة مرور المدير',
+        currentPw: 'كلمة المرور الحالية',
+        newPw: 'كلمة المرور الجديدة (8 أحرف أو أكثر)',
+        repeatPw: 'أعد كتابة كلمة المرور',
+        pwMismatch: 'كلمتا المرور غير متطابقتين',
+        pwChanged: 'تم تغيير كلمة المرور',
+        copyWord: 'نسخ',
+        copied: 'تم النسخ',
+        excelBackup: 'تنزيل نسخة Excel',
+        lastBackup: 'آخر نسخة من هذا الجهاز',
+        neverWord: 'لا يوجد',
+        backupWarn: 'النسخ تحتوي على الرواتب وبيانات شخصية. احفظها في مكان خاص.',
+        pickDay: 'اختر يوم عمل واحدًا على الأقل',
         heroA: 'كل وردية', heroB: 'لها قيمتها', heroC: 'عند فريقك',
         heroAdd: 'إضافة موظف', heroIn: 'حاضرون الآن', teamTitle: 'الفريق', todayTitle: 'اليوم',
         regularHours: 'أساسي', extraHours: 'إضافي',
@@ -1151,8 +1262,13 @@
         kioskPin: '1234',
         overtimeHoursPerDay: 8,
         scanCooldownSeconds: 10,
-        companyLogoDataUrl: ''
+        companyLogoDataUrl: '',
+        companyAddress: '', companyPhone: '', companyEmail: '',
+        shiftStart: '09:00', graceMinutes: 10, workingDays: [6, 0, 1, 2, 3, 4],
+        allowManualAttendance: true, requireEditReason: false, allowAdvances: true,
+        soundEnabled: true, vibrationEnabled: true, showScanPhoto: true, autoLockMinutes: 3
       },
+      settingsTab: 'company',
       currentEmployee: null,
       empFilter: { search: '', status: 'all' },
       logFilter: { empId: 'all', from: '', to: '', type: 'all' },
@@ -1161,6 +1277,24 @@
     };
 
     let html5QrInstance = null;
+
+    // Personal choices, kept on this device only
+    const prefs = { textSize: 'medium', reduceMotion: false, startPage: 'overview' };
+    try { Object.assign(prefs, JSON.parse(localStorage.getItem('wt-prefs'))); } catch {}
+    const applyPrefs = () => { document.documentElement.style.fontSize = { small: '14.5px', medium: '', large: '17.5px' }[prefs.textSize] || ''; };
+    applyPrefs();
+
+    // Attendance rules: late = first clock-in of a working day after shift start + grace
+    const isWorkingDay = (date) => (state.settings.workingDays || []).includes(date.getDay());
+    function isLate(empId, date) {
+      if (!isWorkingDay(date)) return false;
+      const day = localDay(date);
+      const ins = state.attendance.filter((l) => l.employeeUid === empId && l.type === 'in' && localDay(l.timestamp) === day).map((l) => toDateObj(l.timestamp));
+      if (!ins.length) return false;
+      const first = new Date(Math.min(...ins));
+      const [h, m] = String(state.settings.shiftStart || '09:00').split(':').map(Number);
+      return first.getHours() * 60 + first.getMinutes() > h * 60 + m + (Number(state.settings.graceMinutes) || 0);
+    }
 
     const t = (key) => I18N[state.lang]?.[key] ?? I18N.en[key] ?? key;
 
@@ -1404,7 +1538,7 @@
 
     // Web Audio API chime / buzz
     function playTone(kind = 'success') {
-      if (state.kioskMuted) return;
+      if (state.kioskMuted || state.settings.soundEnabled === false) return;
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
@@ -1819,7 +1953,7 @@
         ? Math.max(0, Date.now() - toDateObj(last.timestamp).getTime())
         : null;
 
-      if (nextType === 'out' && state.settings.kioskAdvance) {
+      if (nextType === 'out' && state.settings.kioskAdvance && state.settings.allowAdvances !== false) {
         showShiftChoice(emp, () => recordScan(emp, token, 'out', Date.now() - toDateObj(last.timestamp).getTime()));
         return;
       }
@@ -1840,6 +1974,7 @@
           adminNote: ''
         });
         playTone('success');
+        if (state.settings.vibrationEnabled !== false) navigator.vibrate?.(120);
         state.kioskOverlay = {
           emp,
           type: nextType,
@@ -1973,7 +2108,7 @@
       div.className = 'fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md no-print';
       div.innerHTML = `
         <div class="glass-strong rounded-[2rem] p-8 max-w-md w-full text-center border-2 ${isIn ? 'border-emerald-400/70' : 'border-amber-400/70'} space-y-5 shadow-2xl">
-          <div class="flex justify-center">${renderAvatar(data.emp.photoDataUrl, data.emp.name, 'w-24 h-24 text-2xl')}</div>
+          ${state.settings.showScanPhoto === false ? '' : `<div class="flex justify-center">${renderAvatar(data.emp.photoDataUrl, data.emp.name, 'w-24 h-24 text-2xl')}</div>`}
           <div>
             <h2 class="text-2xl font-extrabold text-white">${escapeHtml(data.emp.name)}</h2>
             <p class="text-sm text-slate-300 mt-1">${escapeHtml(data.emp.phone || data.emp.email || '')}</p>
@@ -2310,6 +2445,7 @@
        11. ADMIN MANUAL ATTENDANCE / EDIT MODAL
     ============================================================ */
     function openLogModal(log = null) {
+      if (state.settings.allowManualAttendance === false) { showToast(t('manualOff'), 'warning'); return; }
       const isEdit = Boolean(log);
       const d = log ? toDateObj(log.timestamp) : new Date();
       const dateStr = localDay(d);
@@ -2349,7 +2485,7 @@
               </div>
               <div>
                 <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('adminNote'))}</label>
-                <input name="adminNote" placeholder="e.g. Missed scan at entrance" value="${escapeHtml(log?.adminNote || '')}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
+                <input name="adminNote" ${state.settings.requireEditReason ? 'required' : ''} placeholder="e.g. Missed scan at entrance" value="${escapeHtml(log?.adminNote || '')}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
               </div>
               <div class="flex justify-end gap-2.5 pt-2">
                 <button type="button" id="lm-cancel" class="px-4 py-2 rounded-xl bg-white/10 text-sm">${escapeHtml(t('cancel'))}</button>
@@ -2364,6 +2500,7 @@
       modalRoot.querySelector('#lm-form').onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
+        if (state.settings.requireEditReason && !String(fd.get('adminNote') || '').trim()) { showToast(t('needReason'), 'error'); return; }
         const empId = fd.get('employeeUid');
         const emp = state.employees.find((x) => x.id === empId);
         const dt = new Date(`${fd.get('date')}T${fd.get('time')}:00`);
@@ -2606,7 +2743,7 @@
 
               <div class="ov-3 ov-2">
                 <section class="panel" data-rise>
-                  <div class="flex items-center justify-between"><h3 class="font-semibold">${escapeHtml(t('todayTitle'))}</h3><span class="text-xs text-slate-400">${escapeHtml(t('attendanceToday'))}</span></div>
+                  <div class="flex items-center justify-between"><h3 class="font-semibold">${escapeHtml(t('todayTitle'))}</h3><span class="text-xs text-slate-400">${escapeHtml(isWorkingDay(new Date()) ? `${active.filter((e) => isLate(e.id, new Date())).length} ${t('lateToday')}` : t('dayOff'))}</span></div>
                   <div class="big mt-1"><span data-count>${todayRate}%</span> <span class="text-xs text-slate-400 font-normal">${escapeHtml(t('present'))}</span></div>
                   <div class="meter" dir="ltr">${Array.from({ length: 24 }, (_, i) => `<i class="${i < Math.round((todayRate / 100) * 24) ? 'on' : ''}"></i>`).join('')}</div>
                   <div class="grid grid-cols-3 gap-2 mt-4">
@@ -2662,7 +2799,7 @@
                       ${renderAvatar(emp.photoDataUrl, emp.name, 'w-9 h-9 text-xs')}
                       <div class="min-w-0 flex-1">
                         <div class="text-sm font-semibold truncate">${escapeHtml(emp.name)}</div>
-                        <div class="text-[11px] text-slate-400">${escapeHtml(isIn ? t('clockedIn') : t('clockedOut'))}${last ? ' • ' + escapeHtml(formatTime(last.timestamp)) : ''}</div>
+                        <div class="text-[11px] text-slate-400">${escapeHtml(isIn ? t('clockedIn') : t('clockedOut'))}${last ? ' • ' + escapeHtml(formatTime(last.timestamp)) : ''}${isLate(emp.id, new Date()) ? ` <b class="text-amber-300">• ${escapeHtml(t('lateWord'))}</b>` : ''}</div>
                       </div>
                       <span class="dot ${isIn ? 'on' : ''}"></span>
                     </div>
@@ -2908,6 +3045,7 @@
             showToast(err.message, 'error');
           }
         };
+        if (state.settings.allowAdvances === false) { showToast(t('advancesOff'), 'warning'); return; }
         const left = advanceLeft(emp, month);
         if (left !== null && amount > left) showConfirmModal({ title: t('maxAdvance'), message: t('advanceOverConfirm'), confirmText: t('addAdvance'), danger: true, onConfirm: save });
         else await save();
@@ -3137,8 +3275,10 @@
         `${t('monthSalary')}: ${gross.toFixed(2)} ${cur}`,
         `${t('advances')}: ${advance.toFixed(2)} ${cur}`,
         `${t('netSalary')}: ${net.toFixed(2)} ${cur}`,
-        state.settings.companyName || 'WorkTrack'
-      ].join('\n');
+        state.settings.companyName || 'WorkTrack',
+        state.settings.companyPhone,
+        state.settings.companyAddress
+      ].filter(Boolean).join('\n');
     }
 
     async function openSendSalaries(month) {
@@ -3296,73 +3436,201 @@
         </div>`;
     }
 
+    const SETTINGS_TABS = [['company', 'secCompany'], ['attendance', 'secAttendance'], ['payroll', 'secPayroll'], ['scanner', 'secScanner'], ['appearance', 'secAppearance'], ['security', 'secSecurity'], ['data', 'secData']];
+    const DEVICE_SECTIONS = ['appearance', 'security', 'data'];
+
     function renderAdminSettings() {
       const s = state.settings;
-      return `
-        <div class="glass rounded-3xl p-6 max-w-2xl space-y-5">
-          <h3 class="font-extrabold text-lg">${escapeHtml(t('navSettings'))}</h3>
-          <form id="settings-form" class="space-y-4">
-            <div class="flex items-center gap-4 p-4 rounded-2xl bg-slate-900/50 border border-white/10">
-              ${renderBrandLogo('w-14 h-14')}
-              <div class="flex flex-wrap gap-2">
-                <label class="cursor-pointer px-3.5 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-xs font-semibold">
-                  ${escapeHtml(t('companyLogo'))}
-                  <input id="set-logo-file" type="file" accept="image/*" class="hidden" />
-                </label>
-                <button type="button" id="set-logo-reset" class="px-3.5 py-2 rounded-xl bg-white/10 text-slate-300 text-xs font-medium">${escapeHtml(t('resetLogo'))}</button>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('companyName'))}</label>
-                <input name="companyName" value="${escapeHtml(s.companyName)}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('currency'))}</label>
-                <select name="currency" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm">
-                  ${['EGP', 'USD', 'SAR', 'AED', 'EUR'].map((c) => `<option value="${c}" ${s.currency === c ? 'selected' : ''}>${c}</option>`).join('')}
-                </select>
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('overtimeThreshold'))}</label>
-                <input name="overtimeHoursPerDay" type="number" min="1" max="24" step="0.5" value="${escapeHtml(s.overtimeHoursPerDay)}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('scanCooldown'))}</label>
-                <input name="scanCooldownSeconds" type="number" min="2" max="120" value="${escapeHtml(s.scanCooldownSeconds)}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
-              </div>
-              
-              <div>
-                <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('adminDisplayName'))}</label>
-                <input name="adminName" value="${escapeHtml(state.user?.displayName || '')}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
-              </div>
-            </div>
-
-            <label class="flex items-center gap-3 p-4 rounded-2xl bg-white/5 text-sm font-semibold">
-              <input name="kioskAdvance" type="checkbox" class="w-5 h-5" ${s.kioskAdvance ? 'checked' : ''} />
-              ${escapeHtml(t('kioskAdvance'))}
-            </label>
-            <div>
-              <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('maxAdvanceDefault'))} (${escapeHtml(s.currency)})</label>
-              <input name="maxAdvance" type="number" min="0" step="0.01" value="${escapeHtml(s.maxAdvance ?? '')}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
-              <p class="text-[11px] text-slate-400 mt-1">${escapeHtml(t('maxAdvanceHint'))}</p>
-            </div>
-
-            <button type="submit" class="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm transition">
-              ${escapeHtml(t('save'))}
-            </button>
-          </form>
-          <p class="mt-4 text-xs text-slate-400 text-center">${escapeHtml(t('thisDevice'))}: <span dir="ltr" class="font-mono">${DEVICE_ID}</span></p>
-          <button type="button" id="backup-btn" class="mt-4 w-full py-3 rounded-xl bg-white/10 text-sm font-bold">💾 ${escapeHtml(t('backupPc'))}</button>
+      const tab = state.settingsTab;
+      const box = 'glass-input w-full rounded-xl px-3.5 py-2.5 text-sm';
+      const field = (label, control) => `<div><label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t(label))}</label>${control}</div>`;
+      const input = (name, type, value, extra = '') => `<input name="${name}" type="${type}" value="${escapeHtml(value ?? '')}" ${extra} class="${box}" />`;
+      const select = (name, value, options) => `<select name="${name}" class="${box}">${options.map(([v, label]) => `<option value="${v}" ${String(value) === v ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
+      const check = (name, label, on) => `<label class="flex items-center gap-3 p-3.5 rounded-2xl bg-white/5 text-sm font-semibold"><input name="${name}" type="checkbox" class="w-5 h-5 shrink-0" ${on ? 'checked' : ''} />${escapeHtml(t(label))}</label>`;
+      const grid = (...items) => `<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">${items.join('')}</div>`;
+      const actions = (label = 'save') => `<div class="flex flex-wrap gap-2 pt-2">
+          <button type="submit" class="px-6 py-2.5 rounded-xl bg-emerald-500 text-sm font-semibold">${escapeHtml(t(label))}</button>
+          <button type="reset" class="px-4 py-2.5 rounded-xl bg-white/10 text-sm">${escapeHtml(t('undoChanges'))}</button>
         </div>`;
+      const locale = state.lang === 'ar' ? 'ar-EG' : 'en-GB';
+      let body = '';
+
+      if (tab === 'company') body = `
+        <div class="flex items-center gap-4 p-4 rounded-2xl bg-white/5">
+          ${renderBrandLogo('w-14 h-14')}
+          <div class="flex flex-wrap gap-2">
+            <label class="cursor-pointer px-3.5 py-2 rounded-xl bg-emerald-500/20 text-xs font-semibold">${escapeHtml(t('companyLogo'))}<input id="set-logo-file" type="file" accept="image/*" class="hidden" /></label>
+            <button type="button" id="set-logo-reset" class="px-3.5 py-2 rounded-xl bg-white/10 text-xs">${escapeHtml(t('resetLogo'))}</button>
+          </div>
+        </div>
+        ${grid(
+          field('companyName', input('companyName', 'text', s.companyName, 'required maxlength="60"')),
+          field('currency', select('currency', s.currency, ['EGP', 'USD', 'SAR', 'AED', 'EUR', 'GBP'].map((c) => [c, c]))),
+          field('companyPhone', input('companyPhone', 'tel', s.companyPhone, 'maxlength="30"')),
+          field('companyEmail', input('companyEmail', 'email', s.companyEmail, 'maxlength="80"')),
+          field('companyAddress', input('companyAddress', 'text', s.companyAddress, 'maxlength="120"')),
+          field('adminDisplayName', input('adminName', 'text', state.user?.displayName || '')))}
+        ${actions()}`;
+
+      if (tab === 'attendance') body = `
+        ${grid(
+          field('shiftStart', input('shiftStart', 'time', s.shiftStart, 'required')),
+          field('graceMinutes', input('graceMinutes', 'number', s.graceMinutes, 'min="0" max="180" required')),
+          field('overtimeThreshold', input('overtimeHoursPerDay', 'number', s.overtimeHoursPerDay, 'min="1" max="24" step="0.5" required')))}
+        <div>
+          <div class="text-xs font-semibold text-slate-300 mb-2">${escapeHtml(t('workingDays'))}</div>
+          <div class="flex flex-wrap gap-2">${[6, 0, 1, 2, 3, 4, 5].map((d) => `<label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 text-xs font-semibold"><input type="checkbox" name="workingDays" value="${d}" ${(s.workingDays || []).includes(d) ? 'checked' : ''} />${escapeHtml(new Date(2026, 1, 1 + d).toLocaleDateString(locale, { weekday: 'short' }))}</label>`).join('')}</div>
+        </div>
+        ${check('allowManualAttendance', 'allowManual', s.allowManualAttendance !== false)}
+        ${check('requireEditReason', 'needReason', s.requireEditReason)}
+        ${actions()}`;
+
+      if (tab === 'payroll') body = `
+        <div class="p-4 rounded-2xl bg-white/5">
+          <div class="text-xs text-slate-400">🔒 ${escapeHtml(t('formulaTitle'))}</div>
+          <div class="text-sm font-bold mt-1">${escapeHtml(t('formulaText'))}</div>
+        </div>
+        ${check('allowAdvances', 'allowAdvances', s.allowAdvances !== false)}
+        ${check('kioskAdvance', 'kioskAdvance', s.kioskAdvance)}
+        ${field('maxAdvanceDefault', input('maxAdvance', 'number', s.maxAdvance, 'min="0" step="0.01"'))}
+        <p class="text-[11px] text-slate-400">${escapeHtml(t('maxAdvanceHint'))}</p>
+        ${actions()}`;
+
+      if (tab === 'scanner') body = `
+        ${grid(
+          field('scanCooldown', input('scanCooldownSeconds', 'number', s.scanCooldownSeconds, 'min="2" max="120" required')),
+          field('autoLockMin', input('autoLockMinutes', 'number', s.autoLockMinutes, 'min="1" max="60" required')))}
+        ${check('soundEnabled', 'soundOn', s.soundEnabled !== false)}
+        ${check('vibrationEnabled', 'vibrateOn', s.vibrationEnabled !== false)}
+        ${check('showScanPhoto', 'showPhoto', s.showScanPhoto !== false)}
+        ${actions()}`;
+
+      if (tab === 'appearance') body = `
+        ${grid(
+          field('themeLabel', select('theme', document.documentElement.dataset.mode, [['light', t('optLight')], ['dark', t('optDark')], ['auto', t('optAuto')]])),
+          field('languageLabel', select('language', state.lang, [['en', 'English'], ['ar', 'العربية']])),
+          field('textSize', select('textSize', prefs.textSize, [['small', t('sizeSmall')], ['medium', t('sizeMedium')], ['large', t('sizeLarge')]])),
+          field('startPage', select('startPage', prefs.startPage, [['overview', t('navOverview')], ['employees', t('navEmployees')], ['logs', t('navLogs')], ['payroll', t('navPayroll')]])))}
+        ${check('reduceMotion', 'lessMotion', prefs.reduceMotion)}
+        ${actions()}`;
+
+      if (tab === 'security') body = `
+        <div class="text-sm font-bold">${escapeHtml(t('changePassword'))}</div>
+        ${field('currentPw', input('currentPw', 'password', '', 'required autocomplete="current-password" dir="ltr"'))}
+        ${grid(
+          field('newPw', input('newPw', 'password', '', 'required minlength="8" autocomplete="new-password" dir="ltr"')),
+          field('repeatPw', input('repeatPw', 'password', '', 'required minlength="8" autocomplete="new-password" dir="ltr"')))}
+        ${actions('changePassword')}
+        <div class="p-4 rounded-2xl bg-white/5 text-xs space-y-2">
+          <div class="text-slate-400">${escapeHtml(t('thisDevice'))}</div>
+          <div dir="ltr" class="font-mono break-all">${DEVICE_ID}</div>
+          <button type="button" id="set-copy-device" class="px-3 py-1.5 rounded-lg bg-white/10 font-semibold">${escapeHtml(t('copyWord'))}</button>
+        </div>`;
+
+      if (tab === 'data') {
+        let last = '';
+        try { last = localStorage.getItem('wt-last-backup') || ''; } catch {}
+        body = `
+          <p class="text-sm text-slate-400">${escapeHtml(t('backupWarn'))}</p>
+          <button type="button" id="excel-backup-btn" class="w-full py-3 rounded-xl bg-emerald-500 text-sm font-bold">📊 ${escapeHtml(t('excelBackup'))}</button>
+          <button type="button" id="backup-btn" class="w-full py-3 rounded-xl bg-white/10 text-sm font-bold">💾 ${escapeHtml(t('backupPc'))}</button>
+          <p class="text-xs text-slate-400 text-center">${escapeHtml(t('lastBackup'))}: ${escapeHtml(last || t('neverWord'))}</p>`;
+      }
+
+      const updated = !DEVICE_SECTIONS.includes(tab) && s.updatedAt
+        ? `<p class="text-[11px] text-slate-400">${escapeHtml(t('lastUpdated'))}: ${escapeHtml(formatDate(s.updatedAt))} ${escapeHtml(formatTime(s.updatedAt))}${s.updatedBy ? ' · ' + escapeHtml(s.updatedBy) : ''}</p>` : '';
+
+      return `
+        <div class="max-w-3xl space-y-3">
+          <div class="flex flex-wrap gap-2">
+            ${SETTINGS_TABS.map(([id, label]) => `<button type="button" data-set-tab="${id}" class="px-4 py-2 rounded-full text-xs font-bold ${tab === id ? 'bg-emerald-500' : 'bg-white/10'}">${escapeHtml(t(label))}</button>`).join('')}
+          </div>
+          <div class="panel space-y-4">
+            <div>
+              <h3 class="font-extrabold text-lg">${escapeHtml(t(SETTINGS_TABS.find((x) => x[0] === tab)[1]))}</h3>
+              <p class="text-[11px] text-slate-400">${escapeHtml(t(DEVICE_SECTIONS.includes(tab) ? 'forDevice' : 'forEveryone'))}</p>
+            </div>
+            <form id="settings-form" data-section="${tab}" class="space-y-4">${body}</form>
+            ${updated}
+          </div>
+        </div>`;
+    }
+
+    // Saves only the fields of the section on screen
+    async function saveSettings(form) {
+      const section = form.dataset.section;
+      const fd = new FormData(form);
+      const text = (name) => String(fd.get(name) || '').trim();
+      const on = (name) => fd.get(name) === 'on';
+      document.activeElement?.blur(); // lets the screen redraw with the saved values
+
+      if (section === 'appearance') {
+        Object.assign(prefs, { textSize: text('textSize'), startPage: text('startPage'), reduceMotion: on('reduceMotion') });
+        try { localStorage.setItem('wt-prefs', JSON.stringify(prefs)); localStorage.setItem('wt-theme', text('theme')); } catch {}
+        applyTheme(text('theme'));
+        applyPrefs();
+        showToast(t('settingsSaved'), 'success');
+        if (text('language') !== state.lang) toggleLanguage(); else render();
+        return;
+      }
+
+      if (section === 'security') {
+        if (fd.get('newPw') !== fd.get('repeatPw')) { showToast(t('pwMismatch'), 'error'); return; }
+        try {
+          const user = auth.currentUser;
+          await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, fd.get('currentPw')));
+          await updatePassword(user, fd.get('newPw'));
+          await verifyAdminPassword(fd.get('newPw')); // refreshes the offline copy
+          form.reset();
+          showToast(t('pwChanged'), 'success');
+        } catch (err) {
+          showToast(['auth/wrong-password', 'auth/invalid-credential'].includes(err.code) ? t('adminPwWrong') : err.message, 'error');
+        }
+        return;
+      }
+
+      let data = {};
+      if (section === 'company') {
+        data = { companyName: text('companyName') || 'WorkTrack', currency: text('currency') || 'EGP', companyPhone: text('companyPhone'), companyEmail: text('companyEmail'), companyAddress: text('companyAddress') };
+        if (text('adminName') && auth.currentUser) await updateProfile(auth.currentUser, { displayName: text('adminName') });
+      }
+      if (section === 'attendance') {
+        const workingDays = fd.getAll('workingDays').map(Number);
+        if (!workingDays.length) { showToast(t('pickDay'), 'error'); return; }
+        data = { shiftStart: text('shiftStart') || '09:00', graceMinutes: Number(text('graceMinutes')) || 0, overtimeHoursPerDay: Number(text('overtimeHoursPerDay')) || 8, workingDays, allowManualAttendance: on('allowManualAttendance'), requireEditReason: on('requireEditReason') };
+      }
+      if (section === 'payroll') data = { allowAdvances: on('allowAdvances'), kioskAdvance: on('kioskAdvance'), maxAdvance: text('maxAdvance') === '' ? null : Number(text('maxAdvance')) };
+      if (section === 'scanner') data = { scanCooldownSeconds: Number(text('scanCooldownSeconds')) || 10, autoLockMinutes: Number(text('autoLockMinutes')) || 3, soundEnabled: on('soundEnabled'), vibrationEnabled: on('vibrationEnabled'), showScanPhoto: on('showScanPhoto') };
+
+      try {
+        await setDoc(publicDoc('settings', 'company'), { ...data, updatedAt: serverTimestamp(), updatedBy: auth.currentUser?.email || '' }, { merge: true });
+        showToast(t('settingsSaved'), 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    function markBackup() {
+      try { localStorage.setItem('wt-last-backup', localDay(new Date())); } catch {}
+    }
+
+    function downloadExcelBackup() {
+      const book = XLSX.utils.book_new();
+      const sheet = (name, rows) => XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), name);
+      const nameOf = (id) => state.employees.find((e) => e.id === id)?.name || id;
+      const month = localDay(new Date()).slice(0, 7);
+      sheet('Employees', state.employees.map((e) => ({ Name: e.name, Phone: e.phone || '', Email: e.email || '', HourlyRate: Number(e.hourlyRate || 0), MaxAdvance: e.maxAdvance ?? '', Active: e.active === false ? 'No' : 'Yes' })));
+      sheet('Attendance', state.attendance.map((l) => ({ Employee: l.employeeName, Date: localDay(l.timestamp), Time: toDateObj(l.timestamp).toLocaleTimeString('en-GB'), Type: String(l.type).toUpperCase(), Source: l.source || '', Note: l.adminNote || '' })));
+      sheet('Advances', state.advances.map((a) => ({ Employee: nameOf(a.employeeUid), Month: a.month, Day: a.day, Amount: a.amount, Note: a.note || '' })));
+      sheet(`Payroll ${month}`, state.employees.map((e) => { const r = salaryFor(e, month); return { Employee: e.name, Hours: Number(r.hours.toFixed(2)), Salary: Number(r.gross.toFixed(2)), Advances: r.advance, Net: Number(r.net.toFixed(2)) }; }));
+      XLSX.writeFile(book, `WorkTrack-backup-${localDay(new Date())}.xlsx`);
     }
 
     /* ---------- motion: build-up on open, fade-out on close ----------
        Live data updates redraw the page, so every animation is resumed from the
        time already elapsed instead of restarting or snapping to the end. */
     const INTRO_MS = 2200;
-    const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reducedMotion = () => prefs.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
     let shownPage = null;
     let shownShell = false;
     let introAt = -INTRO_MS;
@@ -3799,6 +4067,7 @@
       }
 
       bindEvents();
+      if (state.settings.allowManualAttendance === false) document.querySelectorAll('#log-add-btn, #prof-add, [data-del-log], [data-del-shift]').forEach((el) => el.classList.add('hidden'));
       playMotion();
       document.documentElement.classList.toggle('drawer-lock', state.mobileSidebarOpen && Boolean(document.querySelector('.drawer')));
     }
@@ -4124,7 +4393,20 @@
 
         // Settings tab
         if (state.adminTab === 'settings') {
-          document.getElementById('backup-btn').onclick = async () => {
+          document.querySelectorAll('[data-set-tab]').forEach((b) => {
+            b.onclick = () => { state.settingsTab = b.dataset.setTab; render(); };
+          });
+          const copyId = document.getElementById('set-copy-device');
+          if (copyId) copyId.onclick = () => navigator.clipboard?.writeText(DEVICE_ID).then(() => showToast(t('copied'), 'success'));
+          const excel = document.getElementById('excel-backup-btn');
+          if (excel) excel.onclick = async () => {
+            if (!(await askAdminPassword())) return;
+            downloadExcelBackup();
+            markBackup();
+            render();
+          };
+          const jsonBackup = document.getElementById('backup-btn');
+          if (jsonBackup) jsonBackup.onclick = async () => {
             if (!(await askAdminPassword())) return;
             const plain = (list) => list.map((item) => Object.fromEntries(Object.entries(item).map(([k, v]) => [k, v?.toDate ? v.toDate().toISOString() : v])));
             const data = { savedAt: new Date().toISOString(), employees: plain(state.employees), attendance: plain(state.attendance), advances: plain(state.advances) };
@@ -4133,6 +4415,8 @@
             link.download = `WorkTrack-backup-${localDay(new Date())}.json`;
             link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+            markBackup();
+            render();
           };
 
           const logoFile = document.getElementById('set-logo-file');
@@ -4154,24 +4438,7 @@
           }
           const settingsForm = document.getElementById('settings-form');
           if (settingsForm) {
-            settingsForm.onsubmit = async (e) => {
-              e.preventDefault();
-              const fd = new FormData(e.target);
-              const adminName = String(fd.get('adminName') || '').trim();
-              if (adminName && auth.currentUser) {
-                await updateProfile(auth.currentUser, { displayName: adminName });
-              }
-              await setDoc(publicDoc('settings', 'company'), {
-                companyName: String(fd.get('companyName') || 'WorkTrack').trim(),
-                currency: String(fd.get('currency') || 'EGP'),
-                overtimeHoursPerDay: Number(fd.get('overtimeHoursPerDay')) || 8,
-                scanCooldownSeconds: Number(fd.get('scanCooldownSeconds')) || 10,
-                kioskAdvance: fd.get('kioskAdvance') === 'on',
-                maxAdvance: String(fd.get('maxAdvance') ?? '').trim() === '' ? null : Number(fd.get('maxAdvance')),
-                updatedAt: serverTimestamp()
-              }, { merge: true });
-              showToast(t('settingsSaved'), 'success');
-            };
+            settingsForm.onsubmit = (e) => { e.preventDefault(); saveSettings(e.target); };
           }
         }
       }
@@ -4221,12 +4488,12 @@
     /* ============================================================
        17. BOOTSTRAP AUTH
     ============================================================ */
-    const AUTO_LOCK_MS = 3 * 60 * 1000;
+    const autoLockMs = () => Math.min(60, Math.max(1, Number(state.settings.autoLockMinutes) || 3)) * 60000;
     let lockTimer = null;
 
     function armAutoLock() {
       clearTimeout(lockTimer);
-      if (state.adminOpen) lockTimer = setTimeout(lockAdmin, AUTO_LOCK_MS);
+      if (state.adminOpen) lockTimer = setTimeout(lockAdmin, autoLockMs());
     }
 
     function closeAdmin() {
@@ -4255,7 +4522,7 @@
       leave(true, () => {
         if (state.role !== 'admin') return;
         state.adminOpen = true;
-        state.adminTab = 'overview';
+        state.adminTab = prefs.startPage || 'overview';
         armAutoLock();
         render();
       });
