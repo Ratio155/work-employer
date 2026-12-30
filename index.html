@@ -651,12 +651,26 @@
         jobTitle: 'Job Title / Department',
         hourlyRate: 'Rate (rate × hours ÷ 26)',
         adminPwTitle: 'Admin password',
+        chooseOnMap: 'Choose on the map',
+        pickHelp: 'Tap the map on your workplace, then set the size of the area.',
+        useThis: 'Use this place',
+        pickFirst: 'Tap the map first.',
+        mapOffline: 'The map needs internet.',
+        youLeft: 'You left the work area ({site}). Your manager was told.',
+        youReturned: 'You are back in the work area.',
+        alertLeft: '{name} left {site} ({meters} m away)',
+        alertReturned: '{name} returned to {site}',
+        alertHidden: 'Work area alert. Unlock the admin screen to see it.',
+        areaAlerts: 'Work area alerts',
+        markSeen: 'Mark all as seen',
+        exitAlertsOn: 'Alert when a clocked-in employee leaves the work area',
         mapWord: 'Map',
         liveNow: 'Live',
         liveOld: 'Last live position (page closed or no signal)',
         lastPunchPlace: 'Place of last clock in/out',
         noPlace: 'No location yet',
         sharingNow: 'Your location is shared with your manager until you clock out.',
+        areaCheckNow: 'Your manager is told if you leave the work area before you clock out.',
         myLocationTitle: 'My location',
         teamLocations: 'Employee locations',
         employeeLocation: 'Location',
@@ -1053,12 +1067,26 @@
         jobTitle: 'المسمى الوظيفي / القسم',
         hourlyRate: 'السعر (السعر × الساعات ÷ ٢٦)',
         adminPwTitle: 'كلمة مرور المدير',
+        chooseOnMap: 'اختيار من الخريطة',
+        pickHelp: 'اضغط على مكان العمل في الخريطة ثم حدد حجم المنطقة.',
+        useThis: 'استخدم هذا المكان',
+        pickFirst: 'اضغط على الخريطة أولاً.',
+        mapOffline: 'الخريطة تحتاج إلى الإنترنت.',
+        youLeft: 'لقد غادرت منطقة العمل ({site}). تم إبلاغ مديرك.',
+        youReturned: 'عدت إلى منطقة العمل.',
+        alertLeft: '{name} غادر {site} (على بعد {meters} متر)',
+        alertReturned: '{name} عاد إلى {site}',
+        alertHidden: 'تنبيه منطقة العمل. افتح شاشة المدير لرؤيته.',
+        areaAlerts: 'تنبيهات منطقة العمل',
+        markSeen: 'تحديد الكل كمقروء',
+        exitAlertsOn: 'تنبيه عند مغادرة موظف حاضر لمنطقة العمل',
         mapWord: 'الخريطة',
         liveNow: 'مباشر',
         liveOld: 'آخر موقع مباشر (الصفحة مغلقة أو لا توجد إشارة)',
         lastPunchPlace: 'مكان آخر تسجيل حضور/انصراف',
         noPlace: 'لا يوجد موقع بعد',
         sharingNow: 'موقعك يُشارك مع مديرك حتى تسجل الانصراف.',
+        areaCheckNow: 'سيُبلَّغ مديرك إذا غادرت منطقة العمل قبل تسجيل الانصراف.',
         myLocationTitle: 'موقعي',
         teamLocations: 'مواقع الموظفين',
         employeeLocation: 'الموقع',
@@ -1485,7 +1513,7 @@
         soundEnabled: true, vibrationEnabled: true, showScanPhoto: true, autoLockMinutes: 3
       },
       settingsTab: 'company',
-      phones: [], applications: [], locations: [], live: [], myLocation: null, punching: false, phoneMode: false, enrolling: false,
+      phones: [], applications: [], locations: [], live: [], myLocation: null, alerts: [], outsideSite: null, locDraft: {}, punching: false, phoneMode: false, enrolling: false,
       orgId: null, org: null, access: null, platform: {}, regDraft: {}, regBusy: false,
       currentEmployee: null,
       empFilter: { search: '', status: 'all' },
@@ -1974,6 +2002,9 @@
       state.locations = [];
       state.live = [];
       state.myLocation = null;
+      state.alerts = [];
+      state.outsideSite = null;
+      state.locDraft = {};
       state.punching = false;
       state.applyStatus = '';
       state.phoneMode = false;
@@ -2083,6 +2114,7 @@
       if (state.orgId) listen(publicCol('applications'), (snap) => { state.applications = rows(snap); render(); }, 'Applications');
       if (state.orgId) listen(publicCol('locations'), (snap) => { state.locations = rows(snap); render(); }, 'Locations');
       if (state.orgId) listen(publicCol('liveLocations'), (snap) => { state.live = rows(snap); render(); }, 'Live locations');
+      if (state.orgId) listen(query(publicCol('alerts'), where('seen', '==', false)), onAlerts, 'Alerts');
     }
 
     /* ---------- employee phones ---------- */
@@ -2374,6 +2406,7 @@
       const sites = allowedSites(emp);
       if (!sites.length) { fail(t('noSite')); return; }
       state.punching = true;
+      if (state.settings.exitAlerts) askNotifications();
       render();
       try {
         if (state.settings.requireBiometric) await checkBiometric(emp);
@@ -2425,7 +2458,7 @@
       shareTimer = null;
     }
     const shouldShare = () => Boolean(state.phoneMode && state.role === 'employee' && state.currentEmployee
-      && state.settings.liveTracking && getEmployeeStatus(state.currentEmployee.id).isIn);
+      && (state.settings.liveTracking || state.settings.exitAlerts) && getEmployeeStatus(state.currentEmployee.id).isIn);
     async function shareLocation() {
       if (!shouldShare() || document.hidden || !navigator.onLine) return;
       const id = state.currentEmployee.id;
@@ -2434,6 +2467,8 @@
         const { coords } = await getPosition(30000);
         if (!shouldShare()) return;
         const here = { lat: coords.latitude, lng: coords.longitude, accuracy: Math.round(coords.accuracy) };
+        if (state.settings.exitAlerts) checkArea(here);
+        if (!state.settings.liveTracking) return;
         await cloudSet(publicDoc('liveLocations', id), { ...here, at: serverTimestamp(), deviceId: auth.currentUser.uid });
         const moved = !state.myLocation || metersBetween(state.myLocation, here) > 25;
         state.myLocation = { ...here, at: new Date() };
@@ -2454,10 +2489,162 @@
       if (!on && wasSharing && state.phoneMode && state.currentEmployee) {
         wasSharing = false;
         state.myLocation = null;
+        state.outsideSite = null;
+        try { localStorage.removeItem('wt-outside'); } catch {}
         cloudDelete(publicDoc('liveLocations', state.currentEmployee.id)).catch(() => {});
       }
     }
     document.addEventListener('visibilitychange', () => { if (!document.hidden) shareLocation(); });
+
+    /* ---------- leaving the work area ---------- */
+    function notify(title, body) {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      const options = { body, tag: 'worktrack-area' };
+      navigator.serviceWorker?.getRegistration().then((reg) => reg ? reg.showNotification(title, options) : new Notification(title, options)).catch(() => {});
+    }
+    const askNotifications = () => { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission()?.catch?.(() => {}); };
+    const alarm = () => { playTone('error'); if (state.settings.vibrationEnabled !== false) navigator.vibrate?.([300, 150, 300]); };
+    // Runs on the employee phone at each position check
+    function checkArea(here) {
+      const emp = state.currentEmployee;
+      const lastIn = state.attendance.find((l) => l.employeeUid === emp.id && l.type === 'in');
+      const own = state.locations.find((l) => l.id === lastIn?.locationId);
+      const sites = own ? [own] : allowedSites(emp);
+      if (!sites.length || here.accuracy > 200) return;
+      const ranked = sites.map((l) => ({ ...l, distance: metersBetween(here, l) })).sort((a, b) => (a.distance - a.radius) - (b.distance - b.radius));
+      const site = ranked[0];
+      // the GPS error margin is given to the employee, so a weak signal does not raise a false alarm
+      const outside = site.distance - here.accuracy > site.radius;
+      const inside = site.distance <= site.radius;
+      const before = stored('wt-outside');
+      let type = null;
+      if (outside && !before) type = 'left';
+      else if (inside && before) type = 'returned';
+      if (before && !inside) state.outsideSite = site.name;
+      if (!type) { if (inside && state.outsideSite) { state.outsideSite = null; render(); } return; }
+      try { if (type === 'left') localStorage.setItem('wt-outside', '1'); else localStorage.removeItem('wt-outside'); } catch {}
+      state.outsideSite = type === 'left' ? site.name : null;
+      if (type === 'left') {
+        const message = t('youLeft').replace('{site}', site.name);
+        showToast(message, 'error');
+        alarm();
+        notify('WorkTrack', message);
+      } else showToast(t('youReturned'), 'success');
+      cloudSet(doc(publicCol('alerts')), {
+        employeeId: emp.id, employeeName: emp.name, type, siteName: site.name, distance: Math.round(site.distance),
+        lat: here.lat, lng: here.lng, at: serverTimestamp(), deviceId: auth.currentUser.uid, seen: false
+      }).catch((err) => console.warn('Alert', err.message));
+      render();
+    }
+    // Runs on the admin screen
+    const announced = new Set();
+    const alertText = (a) => t(a.type === 'left' ? 'alertLeft' : 'alertReturned').replace('{name}', a.employeeName).replace('{site}', a.siteName).replace('{meters}', a.distance);
+    function onAlerts(snap) {
+      state.alerts = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) })).sort((a, b) => toDateObj(b.at) - toDateObj(a.at));
+      const fresh = state.alerts.filter((a) => !announced.has(a.id));
+      fresh.forEach((a) => announced.add(a.id));
+      const left = fresh.filter((a) => a.type === 'left');
+      if (left.length) {
+        const message = state.adminOpen ? alertText(left[0]) : t('alertHidden');
+        showToast(message, 'error');
+        alarm();
+        notify('WorkTrack', message);
+      }
+      render();
+    }
+    function renderAlerts() {
+      if (!state.orgId || !state.alerts.length) return '';
+      // names are shown only while the admin screen is unlocked
+      if (!state.adminOpen) return `<div class="mb-4 rounded-2xl bg-rose-500/15 px-4 py-2.5 text-xs font-bold text-rose-300">⚠️ ${escapeHtml(t('alertHidden'))}</div>`;
+      return `
+        <div class="mb-4 glass rounded-3xl p-4 space-y-2 border border-rose-400/40 no-print">
+          <div class="flex items-center justify-between gap-3">
+            <h3 class="font-bold text-sm text-rose-300">⚠️ ${escapeHtml(t('areaAlerts'))} (${state.alerts.length})</h3>
+            <button type="button" id="alerts-seen" class="px-3 py-1.5 rounded-lg bg-white/10 text-xs font-semibold">${escapeHtml(t('markSeen'))}</button>
+          </div>
+          ${state.alerts.slice(0, 5).map((a) => `<div class="flex items-center justify-between gap-3 text-xs">
+            <span>${escapeHtml(alertText(a))} · <span class="text-slate-400">${escapeHtml(formatTime(a.at))}</span></span>
+            <a class="text-sky-300 underline shrink-0" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${Number(a.lat)},${Number(a.lng)}">📍 ${escapeHtml(t('mapWord'))}</a>
+          </div>`).join('')}
+        </div>`;
+    }
+
+    /* ---------- choose a work location on a map ---------- */
+    let leafletLoading = null;
+    function loadLeaflet() {
+      if (window.L) return Promise.resolve();
+      if (!leafletLoading) leafletLoading = new Promise((resolve, reject) => {
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
+        const js = document.createElement('script');
+        js.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+        js.onload = resolve;
+        js.onerror = () => { leafletLoading = null; js.remove(); reject(new Error('map')); };
+        document.head.append(css, js);
+      });
+      return leafletLoading;
+    }
+    async function openMapPicker() {
+      try { await loadLeaflet(); } catch { showToast(t('mapOffline'), 'error'); return; }
+      const read = (name) => Number(document.querySelector(`#loc-form [name="${name}"]`)?.value);
+      let point = read('lat') && read('lng') ? { lat: read('lat'), lng: read('lng') } : null;
+      const start = point || state.locations.find((l) => l.active) || { lat: 30.0444, lng: 31.2357 };
+      const box = document.createElement('div');
+      box.id = 'map-picker';
+      box.className = 'fixed inset-0 z-[60] flex items-center justify-center p-3 bg-black/70';
+      box.innerHTML = `
+        <div class="glass-strong rounded-3xl w-full max-w-2xl p-4 space-y-3">
+          <p class="text-xs text-slate-300">${escapeHtml(t('pickHelp'))}</p>
+          <div id="pick-map" dir="ltr" style="height:55vh" class="rounded-2xl overflow-hidden"></div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <label class="flex items-center gap-2 flex-1 min-w-[180px]">${escapeHtml(t('radius'))} <input id="pick-radius" type="range" min="20" max="1000" step="10" value="${read('radius') || 100}" class="flex-1" /> <b id="pick-meters"></b></label>
+            <button type="button" data-act="here" class="px-3 py-2 rounded-xl bg-white/10 font-semibold">📍 ${escapeHtml(t('useHere'))}</button>
+            <button type="button" data-act="cancel" class="px-3 py-2 rounded-xl bg-white/10 font-semibold">${escapeHtml(t('cancel'))}</button>
+            <button type="button" data-act="ok" class="px-4 py-2 rounded-xl bg-emerald-500 text-white font-bold">${escapeHtml(t('useThis'))}</button>
+          </div>
+        </div>`;
+      document.body.appendChild(box);
+      const map = L.map(box.querySelector('#pick-map')).setView([start.lat, start.lng], 16);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+      const slider = box.querySelector('#pick-radius');
+      let marker = null;
+      let circle = null;
+      const draw = () => {
+        box.querySelector('#pick-meters').textContent = `${slider.value} m`;
+        if (!point) return;
+        if (!marker) {
+          marker = L.circleMarker(point, { radius: 7, color: '#047857', fillOpacity: 1 }).addTo(map);
+          circle = L.circle(point, { radius: Number(slider.value), color: '#10b981' }).addTo(map);
+        }
+        marker.setLatLng(point);
+        circle.setLatLng(point);
+        circle.setRadius(Number(slider.value));
+      };
+      map.on('click', (e) => { point = { lat: e.latlng.lat, lng: e.latlng.wrap().lng }; draw(); });
+      slider.oninput = draw;
+      draw();
+      setTimeout(() => map.invalidateSize(), 100);
+      const close = () => { map.remove(); box.remove(); };
+      box.onclick = async (e) => {
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'cancel') close();
+        if (act === 'here') {
+          try {
+            const { coords } = await getPosition(30000);
+            point = { lat: coords.latitude, lng: coords.longitude };
+            map.setView(point, 17);
+            draw();
+          } catch { showToast(t('gpsDenied'), 'error'); }
+        }
+        if (act === 'ok') {
+          if (!point) { showToast(t('pickFirst'), 'warning'); return; }
+          Object.assign(state.locDraft, { lat: point.lat.toFixed(6), lng: point.lng.toFixed(6), radius: slider.value });
+          close();
+          render();
+        }
+      };
+    }
 
     const hasPlace = (x) => x && Number.isFinite(x.lat) && Number.isFinite(x.lng);
     // Live position while clocked in, otherwise where the last clock in / out happened
@@ -2484,7 +2671,8 @@
       if (!state.phoneMode) return '';
       const sharing = shouldShare();
       const place = sharing && state.myLocation ? { ...state.myLocation, live: true } : latestLocation(state.currentEmployee.id);
-      return (sharing ? `<p class="rounded-2xl bg-amber-500/15 px-4 py-2.5 text-xs font-bold text-amber-300">📍 ${escapeHtml(t('sharingNow'))}</p>` : '')
+      return (sharing && state.outsideSite ? `<p class="rounded-2xl bg-rose-500/20 px-4 py-3 text-sm font-extrabold text-rose-300">⚠️ ${escapeHtml(t('youLeft').replace('{site}', state.outsideSite))}</p>` : '')
+        + (sharing ? `<p class="rounded-2xl bg-amber-500/15 px-4 py-2.5 text-xs font-bold text-amber-300">📍 ${escapeHtml(t(state.settings.liveTracking ? 'sharingNow' : 'areaCheckNow'))}</p>` : '')
         + renderPlacePanel(place, t('myLocationTitle'));
     }
     function renderTeamLocations() {
@@ -2523,7 +2711,7 @@
     function renderLocationsCard() {
       if (!state.orgId) return '';
       const departments = state.settings.departments || [];
-      const input = (name, type, label, extra) => `<input name="${name}" type="${type}" ${extra} aria-label="${escapeHtml(t(label))}" placeholder="${escapeHtml(t(label))}" class="glass-input rounded-xl px-3 py-2 text-xs min-w-0" />`;
+      const input = (name, type, label, extra) => `<input name="${name}" type="${type}" ${extra} ${state.locDraft[name] !== undefined ? `value="${escapeHtml(state.locDraft[name])}"` : name === 'radius' ? 'value="100"' : ''} aria-label="${escapeHtml(t(label))}" placeholder="${escapeHtml(t(label))}" class="glass-input rounded-xl px-3 py-2 text-xs min-w-0" />`;
       const tick = (id, label, checked) => `<label class="flex items-center gap-2 text-xs"><input id="${id}" type="checkbox" ${checked ? 'checked' : ''} /> ${escapeHtml(t(label))}</label>`;
       return `
         <div class="panel space-y-3">
@@ -2542,7 +2730,8 @@
               ${input('address', 'text', 'companyAddress', 'maxlength="120"')}
               ${input('lat', 'number', 'latitude', 'required step="any" min="-90" max="90"')}
               ${input('lng', 'number', 'longitude', 'required step="any" min="-180" max="180"')}
-              ${input('radius', 'number', 'radius', 'required min="20" max="5000" value="100"')}
+              ${input('radius', 'number', 'radius', 'required min="20" max="5000"')}
+              <button type="button" id="loc-map" class="col-span-2 px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-bold">🗺️ ${escapeHtml(t('chooseOnMap'))}</button>
               <button type="button" id="loc-here" class="px-3 py-2 rounded-xl bg-white/10 text-xs font-semibold">📍 ${escapeHtml(t('useHere'))}</button>
             </div>
             <label class="flex items-center gap-2 text-xs"><input name="restrict" type="checkbox" checked /> ${escapeHtml(t('restrictHelp'))}</label>
@@ -2550,6 +2739,7 @@
             <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-500 text-white text-xs font-bold">${escapeHtml(t('addWord'))}</button>
           </form>
           ${tick('need-biometric', 'needBiometric', state.settings.requireBiometric)}
+          ${tick('exit-alerts', 'exitAlertsOn', state.settings.exitAlerts)}
           ${tick('live-tracking', 'liveTrackingOn', state.settings.liveTracking)}
           <p class="text-[11px] text-slate-400">${escapeHtml(t('liveTrackingHint'))}</p>
         </div>`;
@@ -2566,13 +2756,17 @@
         const get = (name) => String(fd.get(name) || '').trim();
         const data = { name: get('name'), address: get('address'), lat: Number(get('lat')), lng: Number(get('lng')), radius: Number(get('radius')) || 100, restrict: fd.get('restrict') === 'on', active: true, departments: fd.getAll('departments') };
         document.activeElement?.blur();
+        state.locDraft = {};
         addDoc(publicCol('locations'), data).catch(failed);
       };
+      form.oninput = (e) => { if (['name', 'address', 'lat', 'lng', 'radius'].includes(e.target.name)) state.locDraft[e.target.name] = e.target.value; };
+      document.getElementById('loc-map').onclick = openMapPicker;
       document.getElementById('loc-here').onclick = async () => {
         try {
           const { coords } = await getPosition();
           form.lat.value = coords.latitude.toFixed(6);
           form.lng.value = coords.longitude.toFixed(6);
+          Object.assign(state.locDraft, { lat: form.lat.value, lng: form.lng.value });
           showToast(`±${Math.round(coords.accuracy)} m`, coords.accuracy <= 100 ? 'success' : 'warning');
         } catch {
           showToast(t('gpsDenied'), 'error');
@@ -2583,6 +2777,7 @@
       });
       document.querySelectorAll('[data-loc-del]').forEach((b) => { b.onclick = () => deleteDoc(publicDoc('locations', b.dataset.locDel)).catch(failed); });
       document.getElementById('need-biometric').onchange = (e) => saveGroups({ requireBiometric: e.target.checked });
+      document.getElementById('exit-alerts').onchange = (e) => { if (e.target.checked) askNotifications(); saveGroups({ exitAlerts: e.target.checked }); };
       document.getElementById('live-tracking').onchange = (e) => saveGroups({ liveTracking: e.target.checked });
     }
 
@@ -5196,7 +5391,7 @@
               </div>
             </header>
             <main class="flex-1 min-w-0 p-4 sm:p-6 max-w-7xl w-full mx-auto ${enterClass()}">
-              ${companyBanner()}${bodyHtml}
+              ${companyBanner()}${renderAlerts()}${bodyHtml}
             </main>
           </div>
         </div>`;
@@ -5421,6 +5616,8 @@
       bindGroups();
       bindLocations();
       document.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => openMap(b.dataset.map); });
+      const seen = document.getElementById('alerts-seen');
+      if (seen) seen.onclick = () => state.alerts.forEach((a) => updateDoc(publicDoc('alerts', a.id), { seen: true }).catch((err) => showToast(err.message, 'error')));
       syncSharing();
       const joinForm = document.getElementById('join-form');
       if (joinForm) joinForm.onsubmit = (e) => { e.preventDefault(); enrollPhone(String(new FormData(joinForm).get('deviceName') || '').trim()); };

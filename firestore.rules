@@ -188,6 +188,22 @@ service cloud.firestore {
           && request.resource.data.at == request.time;
         allow delete: if companyOpen(orgId) || (isPhone(orgId) && phoneEmployee(orgId) == employeeId);
       }
+      // "Left the work area" messages: sent by the employee's own phone, read by the admin
+      match /alerts/{alertId} {
+        allow read, delete: if companyOpen(orgId);
+        allow update: if companyOpen(orgId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen']);
+        allow create: if isPhone(orgId) && companyActive(orgId)
+          && get(/databases/$(database)/documents/organizations/$(orgId)/settings/company).data.get('exitAlerts', false) == true
+          && request.resource.data.keys().hasOnly(['employeeId', 'employeeName', 'type', 'siteName', 'distance', 'lat', 'lng', 'at', 'deviceId', 'seen'])
+          && request.resource.data.employeeId == phoneEmployee(orgId)
+          && request.resource.data.employeeName == get(/databases/$(database)/documents/organizations/$(orgId)/employees/$(request.resource.data.employeeId)).data.name
+          && request.resource.data.type in ['left', 'returned']
+          && text(request.resource.data, 'siteName', 1, 60)
+          && request.resource.data.distance is number && request.resource.data.lat is number && request.resource.data.lng is number
+          && request.resource.data.deviceId == request.auth.uid
+          && request.resource.data.at == request.time
+          && request.resource.data.seen == false;
+      }
       match /locations/{locationId} {
         allow read: if companyOpen(orgId) || (isPhone(orgId) && companyActive(orgId));
         allow write: if companyOpen(orgId);
