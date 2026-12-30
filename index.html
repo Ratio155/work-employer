@@ -1483,72 +1483,24 @@
     const getPosition = () => new Promise((ok, fail) => navigator.geolocation.getCurrentPosition((p) => ok(p.coords), fail, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
     const metres = (a, b) => { const r = Math.PI / 180; const h = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2; return 12742000 * Math.asin(Math.sqrt(h)); };
 
-    let mapLib;
-    const loadMap = () => mapLib || (mapLib = new Promise((ok, fail) => {
-      const base = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
-      document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: base + 'leaflet.min.css' }));
-      document.head.append(Object.assign(document.createElement('script'), { src: base + 'leaflet.min.js', onload: ok, onerror: () => { mapLib = null; fail(); } }));
-    }));
-    const mapBox = (id) => `<div id="${id}" class="rounded-2xl overflow-hidden" style="height:230px;position:relative;z-index:0;isolation:isolate"></div>`;
-    async function drawMap(id, me, onPick) {
-      try { await loadMap(); } catch { return; }
-      const el = document.getElementById(id);
-      if (!el || el._leaflet_id) return;
-      const first = me || (state.sites || [])[0] || { lat: 31.2001, lng: 29.9187 };
-      const map = window.L.map(el).setView([first.lat, first.lng], me || state.sites?.length ? 17 : 12);
-      window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
-      (state.sites || []).forEach((x) => window.L.circle([x.lat, x.lng], { radius: x.radius, color: '#10b981' }).addTo(map));
-      let dot = me ? window.L.circleMarker([me.lat, me.lng], { radius: 8 }).addTo(map) : null;
-      if (onPick) map.on('click', (e) => { dot?.remove(); dot = window.L.circleMarker(e.latlng, { radius: 8 }).addTo(map); onPick({ lat: e.latlng.lat, lng: e.latlng.lng }); });
-    }
-
-    const locationHelp = (err) => err.code === 1 ? L('Location is blocked. Allow it for this site in your phone settings, then reload.', 'الموقع محظور. اسمح به لهذا الموقع من إعدادات الهاتف ثم أعد التحميل.') : err.message;
-    async function locate() {
-      try {
-        const at = await getPosition();
-        state.myPos = { lat: at.latitude, lng: at.longitude };
-        render();
-      } catch (err) { showToast(locationHelp(err), 'error'); }
-    }
-
-    // Face ID / fingerprint check done by the phone itself. No biometric data reaches the app
-    async function verifyPerson(emp) {
-      if (!window.PublicKeyCredential) throw new Error(L('This browser does not support Face ID or fingerprint.', 'هذا المتصفح لا يدعم بصمة الوجه أو الإصبع.'));
-      const key = `wt-bio-${emp.id}`;
-      const random = () => crypto.getRandomValues(new Uint8Array(32));
-      const saved = localStorage.getItem(key);
-      if (saved) {
-        await navigator.credentials.get({ publicKey: { challenge: random(), userVerification: 'required', timeout: 60000,
-          allowCredentials: [{ type: 'public-key', id: Uint8Array.from(atob(saved), (c) => c.charCodeAt(0)) }] } });
-        return;
-      }
-      const made = await navigator.credentials.create({ publicKey: { challenge: random(), rp: { name: 'WorkTrack' },
-        user: { id: random(), name: emp.name || 'Employee', displayName: emp.name || 'Employee' },
-        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }, timeout: 60000 } });
-      localStorage.setItem(key, btoa(String.fromCharCode(...new Uint8Array(made.rawId))));
-    }
-
     function renderSitesCard() {
       if (!state.orgId) return '';
       return `<div class="panel space-y-3"><h3 class="font-extrabold text-sm">${L('Work sites', 'مواقع العمل')}</h3>
         ${(state.sites || []).map((x) => `<div class="flex justify-between text-xs"><span>${escapeHtml(x.name)} · ${x.radius} m</span><button type="button" data-del-site="${x.id}">✕</button></div>`).join('')}
-        <p class="text-[11px] text-slate-400">${L('Tap the map to choose a point, or add without tapping to use where you are now.', 'اضغط على الخريطة لاختيار نقطة، أو أضف بدون ضغط لاستخدام موقعك الحالي.')}</p>${mapBox('site-map')}
         <form id="site-form" class="flex flex-wrap gap-2"><input name="name" required maxlength="60" placeholder="${L('Site name', 'اسم الموقع')}" class="glass-input rounded-xl px-3 py-2 text-xs">
         <input name="radius" type="number" min="30" max="5000" value="100" required aria-label="${L('Radius in metres', 'نصف القطر بالمتر')}" class="glass-input rounded-xl px-3 py-2 text-xs">
-        <button class="${siteBtn}">${L('Add site', 'إضافة الموقع')}</button></form></div>`;
+        <button class="${siteBtn}">${L('Add my current location', 'أضف موقعي الحالي')}</button></form></div>`;
     }
 
     function punchButton() {
       if (!(state.sites || []).length) return '';
       const isIn = getEmployeeStatus(state.currentEmployee.id).isIn;
-      return `${mapBox('my-map')}<button id="locate-btn" type="button" class="w-full py-2 text-xs font-bold">${L('Show my location', 'إظهار موقعي')}</button><button id="punch-btn" class="w-full ${siteBtn}">${isIn ? L('Clock out here', 'تسجيل انصراف من هنا') : L('Clock in here', 'تسجيل حضور من هنا')}</button>`;
+      return `<button id="punch-btn" class="w-full ${siteBtn}">${isIn ? L('Clock out here', 'تسجيل انصراف من هنا') : L('Clock in here', 'تسجيل حضور من هنا')}</button>`;
     }
 
     async function punch(button) {
       button.disabled = true;
       try {
-        await verifyPerson(state.currentEmployee);
         const at = await getPosition();
         if (at.accuracy > 100) throw new Error(L('GPS signal is weak. Try again near a window or outside.', 'إشارة GPS ضعيفة. حاول قرب نافذة أو بالخارج.'));
         const here = { lat: at.latitude, lng: at.longitude };
@@ -1564,7 +1516,7 @@
         playTone('success');
       } catch (err) {
         playTone('error');
-        showToast(locationHelp(err), 'error');
+        showToast(err.message, 'error');
         button.disabled = false;
       }
     }
@@ -1581,19 +1533,11 @@
         e.preventDefault();
         const fd = new FormData(form);
         try {
-          let point = state.pin;
-          if (!point) { const at = await getPosition(); point = { lat: at.latitude, lng: at.longitude }; }
-          await addDoc(publicCol('locations'), { name: String(fd.get('name')).trim(), radius: Number(fd.get('radius')), ...point, active: true });
-          state.pin = null;
+          const at = await getPosition();
+          await addDoc(publicCol('locations'), { name: String(fd.get('name')).trim(), radius: Number(fd.get('radius')), lat: at.latitude, lng: at.longitude, active: true });
         } catch (err) { showToast(err.message, 'error'); }
       };
       document.querySelectorAll('[data-del-site]').forEach((b) => { b.onclick = () => deleteDoc(publicDoc('locations', b.dataset.delSite)); });
-      if (document.getElementById('site-map')) drawMap('site-map', state.pin, (p) => { state.pin = p; });
-      if (document.getElementById('my-map')) {
-        drawMap('my-map', state.myPos);
-        document.getElementById('locate-btn').onclick = locate;
-        if (!state.askedPos) { state.askedPos = true; locate(); }
-      }
       const button = document.getElementById('punch-btn');
       if (button) button.onclick = () => punch(button);
     }
