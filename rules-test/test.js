@@ -261,6 +261,19 @@ await test('a phone shares only its own employee, and only the admin and that ph
   await assertSucceeds(deleteDoc(doc(phone('p3'), 'organizations/carol/liveLocations/e1')));
 });
 
+// ---------- leaving the work area ----------
+const alertDoc = (db, uid, changes = {}) => setDoc(doc(db, 'organizations/carol/alerts', `al${Math.random()}`), { employeeId: 'e1', employeeName: 'Sam', type: 'left', siteName: 'Shop', distance: 300, lat: 30.05, lng: 31.24, at: serverTimestamp(), deviceId: uid, seen: false, ...changes });
+await test('alerts are refused while the company has them off', () => assertFails(alertDoc(phone('p3'), 'p3')));
+await test('a phone alerts only about itself; only the admin reads alerts', async () => {
+  await setDoc(doc(carol, 'organizations/carol/settings/company'), { exitAlerts: true }, { merge: true });
+  await assertSucceeds(alertDoc(phone('p3'), 'p3'));
+  await assertFails(alertDoc(phone('p3'), 'p3', { employeeId: 'e2', employeeName: 'Mona' }));
+  await assertFails(alertDoc(phone('p1'), 'p1'));
+  await assertFails(getDocs(collection(phone('p3'), 'organizations/carol/alerts')));
+  await assertFails(getDocs(collection(bob, 'organizations/carol/alerts')));
+  await assertSucceeds(getDocs(query(collection(carol, 'organizations/carol/alerts'), where('seen', '==', false))));
+});
+
 await env.cleanup();
 console.log(failed ? `${failed} test(s) FAILED` : 'All security tests passed');
 process.exit(failed ? 1 : 0);
