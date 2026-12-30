@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>WorkTrack Owner</title>
+<style>
+  :root{--bg:#f3f6f4;--card:#fff;--ink:#14201b;--muted:#64746c;--line:#dfe7e2;--green:#047857;--red:#be123c;--amber:#b45309}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,Segoe UI,Arial,sans-serif;padding:16px}
+  main{max-width:1100px;margin:0 auto;display:grid;gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0}
+  h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 10px}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+  .stats b{display:block;font-size:26px}.muted{color:var(--muted)}
+  input,button{font:inherit;border-radius:10px;border:1px solid var(--line);padding:8px 12px;background:#fff;color:var(--ink);max-width:100%}
+  button{cursor:pointer;font-weight:600}
+  .primary{background:var(--green);border-color:var(--green);color:#fff}
+  .danger{color:var(--red);border-color:#f3b4c0}
+  .scroll{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;white-space:nowrap}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
+  th{font-size:12px;color:var(--muted)}
+  .pill{font-size:12px;font-weight:700;border-radius:99px;padding:2px 10px;background:#e7f5ee;color:var(--green)}
+  .pill.bad{background:#fdecef;color:var(--red)}.pill.trial{background:#fdf3e3;color:var(--amber)}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0 0 12px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
+  code{background:#eef2f0;border-radius:6px;padding:2px 6px;overflow-wrap:anywhere}
+  #msg{position:fixed;bottom:16px;left:16px;right:16px;max-width:520px;margin:auto;background:#14201b;color:#fff;padding:12px 16px;border-radius:12px;display:none}
+</style>
+</head>
+<body>
+<main id="app"><div class="card">Loading…</div></main>
+<div id="msg" role="status"></div>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, sendPasswordResetEmail, sendEmailVerification, signOut } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+import { getFirestore, doc, collection, onSnapshot, query, orderBy, limit, writeBatch, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+
+const fbApp = initializeApp({
+  apiKey: 'AIzaSyDb_ZQ7-z11Z5Wec4Fa04B7kNkTgb6o7bM', authDomain: 'work-employer.firebaseapp.com',
+  projectId: 'work-employer', appId: '1:232040439123:web:5427ea6d436073c4ab95a6'
+});
+const auth = getAuth(fbApp);
+const db = getFirestore(fbApp);
+const app = document.getElementById('app');
+const DAY = 86400000;
+const state = { orgs: [], logs: [], platform: {}, selected: null, search: '', unsubs: [] };
+
+// Company names are typed by strangers: always escape them before showing
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const millis = (value) => value ? (value.toMillis ? value.toMillis() : new Date(value).getTime()) : 0;
+const dateText = (value) => millis(value) ? new Date(millis(value)).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+let msgTimer;
+function toast(text) {
+  const el = document.getElementById('msg');
+  el.textContent = text; el.style.display = 'block';
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => { el.style.display = 'none'; }, 5000);
+}
+
+function status(org) {
+  const trial = org.subscriptionStatus === 'trial';
+  const end = trial ? millis(org.trialEndsAt) || millis(org.trialStartedAt) + org.trialDays * DAY : millis(org.subscriptionEndsAt);
+  const days = end ? Math.max(0, Math.ceil((end - Date.now()) / DAY)) : null;
+  const expired = Boolean(end) && Date.now() >= end;
+  const key = org.status !== 'active' ? 'suspended' : expired ? 'expired' : trial ? 'trial' : 'paid';
+  return { key, trial, end, days };
+}
+const pill = (key) => `<span class="pill ${key === 'trial' ? 'trial' : key === 'paid' ? '' : 'bad'}">${{ trial: 'Trial', paid: 'Paid', expired: 'Expired', suspended: 'Suspended' }[key]}</span>`;
+
+const duplicates = (org) => state.orgs.filter((o) => o.id !== org.id && ['companyName', 'companyPhone', 'companyEmail'].some((f) => String(o[f]).trim().toLowerCase() === String(org[f]).trim().toLowerCase()));
+
+// Every change is saved together with its audit record (the server refuses it otherwise)
+async function change(target, action, details, ref, data) {
+  const batch = writeBatch(db);
+  const log = doc(collection(db, 'platformLogs'));
+  batch.set(log, { actorUid: auth.currentUser.uid, actorEmail: auth.currentUser.email, at: serverTimestamp(), action, target, details });
+  if (ref) batch.set(ref, { ...data, lastLogId: log.id }, { merge: true });
+  try { await batch.commit(); toast('Saved: ' + action); return true; } catch (err) { toast(err.message); return false; }
+}
+const changeOrg = (org, action, details, data) => change(org.id, action, `${org.companyName}: ${details}`, doc(db, 'organizations', org.id), data);
+
+const actions = {
+  activate(org) {
+    const months = Number(prompt('Activate or renew for how many months?', '1'));
+    if (!(months > 0 && months <= 60)) return;
+    const note = prompt('Payment note (amount, method, reference). Saved in the audit log.', '');
+    if (note === null) return;
+    const s = status(org);
+    const from = new Date(!s.trial && s.end > Date.now() ? s.end : Date.now());
+    from.setMonth(from.getMonth() + Math.round(months));
+    changeOrg(org, 'activate subscription', `${months} month(s), until ${dateText(from)}. ${note}`, { subscriptionStatus: 'active', activatedAt: serverTimestamp(), subscriptionEndsAt: Timestamp.fromDate(from) });
+  },
+  trial(org) {
+    const days = Number(prompt('Extend the trial by how many days?', '7'));
+    if (!(days > 0 && days <= 365)) return;
+    const s = status(org);
+    const end = new Date((s.trial && s.end > Date.now() ? s.end : Date.now()) + days * DAY);
+    changeOrg(org, 'extend trial', `${days} day(s), until ${dateText(end)}`, { subscriptionStatus: 'trial', trialEndsAt: Timestamp.fromDate(end) });
+  },
+  suspend(org) {
+    if (confirm(`Suspend ${org.companyName}? They cannot open their data until you reactivate. Nothing is deleted.`)) changeOrg(org, 'suspend company', 'suspended', { status: 'suspended' });
+  },
+  reactivate(org) { changeOrg(org, 'reactivate company', 'active again', { status: 'active' }); },
+  limit(org) {
+    const value = prompt('Maximum employee phones / tablets for this company', org.employeeDeviceLimit);
+    if (value === null || !/^\d{1,5}$/.test(value.trim())) return;
+    changeOrg(org, 'change device limit', `${org.employeeDeviceLimit} → ${value}`, { employeeDeviceLimit: Number(value) });
+  },
+  async reset(org) {
+    if (!confirm(`Send a password reset email to ${org.adminEmail}?`)) return;
+    try {
+      await sendPasswordResetEmail(auth, org.adminEmail);
+      await change(org.id, 'send password reset', org.adminEmail);
+    } catch (err) { toast(err.message); }
+  }
+};
+
+function renderRows() {
+  const q = state.search.toLowerCase();
+  const list = state.orgs.filter((o) => [o.companyName, o.adminName, o.adminEmail, o.companyPhone, o.country].join(' ').toLowerCase().includes(q));
+  document.getElementById('rows').innerHTML = list.map((o) => {
+    const s = status(o);
+    return `<tr><td><b>${esc(o.companyName)}</b>${duplicates(o).length ? ' <span class="pill bad">possible duplicate</span>' : ''}</td><td>${esc(o.adminEmail)}</td><td>${pill(s.key)}</td><td>${s.days ?? '—'}</td><td>${esc(o.employeeCount ?? 0)}</td><td>${esc(o.employeeDeviceLimit)}</td><td>${dateText(o.lastActiveAt)}</td><td><button data-open="${esc(o.id)}">Open</button></td></tr>`;
+  }).join('') || '<tr><td colspan="8" class="muted">No companies found.</td></tr>';
+  document.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => { state.selected = b.dataset.open; renderDetail(); document.getElementById('detail').scrollIntoView({ behavior: 'smooth' }); }; });
+}
+
+function renderStats() {
+  const count = (key) => state.orgs.filter((o) => status(o).key === key).length;
+  const week = state.orgs.filter((o) => Date.now() - millis(o.lastActiveAt) < 7 * DAY).length;
+  const stats = [['Companies', state.orgs.length], ['Active trials', count('trial')], ['Paid', count('paid')], ['Expired', count('expired')], ['Suspended', count('suspended')], ['Company admins', state.orgs.length], ['Employees', state.orgs.reduce((n, o) => n + (Number(o.employeeCount) || 0), 0)], ['Active last 7 days', week]];
+  document.getElementById('stats').innerHTML = stats.map(([label, n]) => `<div class="card"><span class="muted">${label}</span><b>${n}</b></div>`).join('');
+}
+
+function renderDetail() {
+  const box = document.getElementById('detail');
+  const o = state.orgs.find((x) => x.id === state.selected);
+  box.hidden = !o;
+  if (!o) return;
+  const s = status(o);
+  const fields = [['Status', pill(s.key)], ['Trial started', dateText(o.trialStartedAt)], [s.trial ? 'Trial ends' : 'Paid until', `${dateText(s.end)} (${s.days ?? '—'} days left)`], ['Activated', dateText(o.activatedAt)], ['Admin', esc(o.adminName)], ['Admin email', esc(o.adminEmail)], ['Admin phone', esc(o.adminPhone || '—')], ['Company email', esc(o.companyEmail)], ['Company phone', esc(o.companyPhone)], ['Country', esc(o.country)], ['Address', esc(o.address)], ['Industry', esc(o.industry || '—')], ['Size', esc(o.companySize || '—')], ['Employees', esc(o.employeeCount ?? 0)], ['Device limit', esc(o.employeeDeviceLimit)], ['Company ID', `<code>${esc(o.id)}</code>`]];
+  const same = duplicates(o);
+  box.innerHTML = `<h2>${esc(o.companyName)}</h2>
+    <dl>${fields.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+    ${same.length ? `<p class="pill bad">Same name, phone or email as: ${same.map((x) => esc(x.companyName)).join(', ')}</p>` : ''}
+    <div class="row">
+      <button class="primary" data-act="activate">Activate / renew</button>
+      <button data-act="trial">Extend trial</button>
+      <button data-act="limit">Device limit</button>
+      <button data-act="reset">Password reset email</button>
+      ${o.status === 'active' ? '<button class="danger" data-act="suspend">Suspend</button>' : '<button data-act="reactivate">Reactivate</button>'}
+    </div>`;
+  box.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => actions[b.dataset.act](o); });
+}
+
+function renderLogs() {
+  document.getElementById('logs').innerHTML = state.logs.map((l) => `<tr><td>${millis(l.at) ? new Date(millis(l.at)).toLocaleString('en-GB') : '…'}</td><td>${esc(l.actorEmail)}</td><td>${esc(l.action)}</td><td>${esc(l.details)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nothing yet.</td></tr>';
+}
+
+function renderSettings() {
+  const f = document.getElementById('platform-form');
+  if (f.contains(document.activeElement)) return;
+  f.trialDays.value = state.platform.trialDays ?? 30;
+  f.deviceLimit.value = state.platform.deviceLimit ?? 25;
+  f.supportContact.value = state.platform.supportContact ?? '';
+  f.maintenance.checked = Boolean(state.platform.maintenance);
+}
+
+function renderDashboard() {
+  app.innerHTML = `
+    <div class="card row" style="justify-content:space-between"><h1>WorkTrack · Platform Owner</h1><div class="row"><span class="muted">${esc(auth.currentUser.email)}</span><button id="out">Sign out</button></div></div>
+    <div class="stats" id="stats"></div>
+    <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2>Companies</h2><input id="search" type="search" placeholder="Search name, email, phone, country"></div>
+      <div class="scroll"><table><thead><tr><th>Company</th><th>Admin</th><th>Status</th><th>Days left</th><th>Employees</th><th>Device limit</th><th>Last active</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></div>
+    <div class="card" id="detail" hidden></div>
+    <div class="card"><h2>Platform settings</h2>
+      <form id="platform-form" class="row">
+        <label>Trial days <input name="trialDays" type="number" min="1" max="365" required style="width:90px"></label>
+        <label>Default device limit <input name="deviceLimit" type="number" min="0" max="100000" required style="width:100px"></label>
+        <label>Contact shown on locked screen <input name="supportContact" maxlength="120" placeholder="phone or email"></label>
+        <label><input name="maintenance" type="checkbox"> Maintenance mode</label>
+        <button class="primary">Save</button>
+      </form>
+      <p class="muted">Trial days and default limit apply to companies that register from now on.</p></div>
+    <div class="card"><h2>Audit log (latest 100)</h2><div class="scroll"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr></thead><tbody id="logs"></tbody></table></div></div>`;
+  document.getElementById('out').onclick = () => signOut(auth);
+  document.getElementById('search').oninput = (e) => { state.search = e.target.value; renderRows(); };
+  document.getElementById('platform-form').onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const data = { trialDays: Number(f.trialDays.value), deviceLimit: Number(f.deviceLimit.value), maintenance: f.maintenance.checked, supportContact: f.supportContact.value.trim(), updatedAt: serverTimestamp() };
+    if (data.maintenance && !confirm('Maintenance mode closes the data of ALL registered companies. Continue?')) return;
+    change('platform', 'change platform settings', `trial ${data.trialDays} days, limit ${data.deviceLimit}, maintenance ${data.maintenance ? 'on' : 'off'}`, doc(db, 'platform', 'settings'), data);
+  };
+  const refresh = () => { renderStats(); renderRows(); renderDetail(); };
+  const fail = (err) => toast(err.code === 'permission-denied' ? 'Permission denied: publish the new firestore.rules in Firebase first.' : err.message);
+  state.unsubs = [
+    onSnapshot(collection(db, 'organizations'), (snap) => { state.orgs = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => millis(b.createdAt) - millis(a.createdAt)); refresh(); }, fail),
+    onSnapshot(query(collection(db, 'platformLogs'), orderBy('at', 'desc'), limit(100)), (snap) => { state.logs = snap.docs.map((d) => d.data()); renderLogs(); }, fail),
+    onSnapshot(doc(db, 'platform', 'settings'), (snap) => { state.platform = snap.data() || {}; renderSettings(); }, fail)
+  ];
+  refresh(); renderLogs(); renderSettings();
+}
+
+function renderSignIn() {
+  app.innerHTML = `<div class="card" style="max-width:380px;width:100%;margin:40px auto"><h1>Platform Owner</h1>
+    <form id="f" style="display:grid;gap:8px;margin-top:12px">
+      <input name="email" type="email" placeholder="Email" required><input name="password" type="password" placeholder="Password" required>
+      <button class="primary">Sign in</button><button type="button" id="google">Sign in with Google</button><button type="button" id="forgot">Forgot password</button>
+    </form></div>`;
+  const f = document.getElementById('f');
+  f.onsubmit = async (e) => { e.preventDefault(); try { await signInWithEmailAndPassword(auth, f.email.value.trim(), f.password.value); } catch (err) { toast(err.message); } };
+  document.getElementById('google').onclick = () => signInWithPopup(auth, new GoogleAuthProvider()).catch((err) => toast(err.message));
+  document.getElementById('forgot').onclick = async () => {
+    if (!f.email.value) return toast('Type your email first.');
+    try { await sendPasswordResetEmail(auth, f.email.value.trim()); toast('If this account exists, a reset email was sent.'); } catch (err) { toast(err.message); }
+  };
+}
+
+function renderNotOwner(user) {
+  app.innerHTML = `<div class="card" style="max-width:480px;width:100%;margin:40px auto"><h1>Access denied</h1>
+    <p>${esc(user.email)} is not the Platform Owner.</p>
+    <p class="muted">If this is your account: copy this User UID, run the GitHub action <b>Set platform owner</b> with it, then sign out and in again.</p>
+    <p><code>${esc(user.uid)}</code></p>
+    ${user.emailVerified ? '' : '<p>Your email is not verified yet.</p><button id="verify">Send verification email</button> '}
+    <button id="out">Sign out</button></div>`;
+  document.getElementById('out').onclick = () => signOut(auth);
+  const v = document.getElementById('verify');
+  if (v) v.onclick = () => sendEmailVerification(user).then(() => toast('Sent. Open the link, then sign out and in.'), (err) => toast(err.message));
+}
+
+onAuthStateChanged(auth, async (user) => {
+  state.unsubs.forEach((fn) => fn()); state.unsubs = []; state.orgs = []; state.logs = []; state.selected = null;
+  if (!user) return renderSignIn();
+  try {
+    const token = await user.getIdTokenResult(true);
+    if (token.claims.owner === true && user.emailVerified) renderDashboard(); else renderNotOwner(user);
+  } catch (err) { toast(err.message); renderNotOwner(user); }
+});
+</script>
+</body>
+</html>

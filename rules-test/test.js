@@ -1,0 +1,131 @@
+// Security tests for firestore.rules. Runs on a local emulator, never on your real data.
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
+
+const env = await initializeTestEnvironment({
+  projectId: 'demo-wt',
+  firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') }
+});
+const as = (uid, extra = {}) => env.authenticatedContext(uid, { email: `${uid}@x.com`, email_verified: true, ...extra }).firestore();
+const seed = (fn) => env.withSecurityRulesDisabled((c) => fn(c.firestore()));
+const ago = (days) => Timestamp.fromMillis(Date.now() - days * 864e5);
+
+const profile = (uid) => ({
+  companyName: 'Acme', companyEmail: 'info@acme.com', companyPhone: '0100000000', country: 'Egypt',
+  address: 'Cairo street 1', industry: '', companySize: '', adminName: 'Ali', adminPhone: '',
+  adminUid: uid, adminEmail: `${uid}@x.com`, status: 'active', subscriptionStatus: 'trial',
+  trialStartedAt: serverTimestamp(), createdAt: serverTimestamp(), termsAcceptedAt: serverTimestamp(),
+  trialDays: 30, employeeDeviceLimit: 25, activatedAt: null, subscriptionEndsAt: null
+});
+function register(db, uid, changes = {}) {
+  const b = writeBatch(db);
+  b.set(doc(db, 'organizations', uid), { ...profile(uid), ...changes });
+  b.set(doc(db, 'organizations', uid, 'members', uid), { role: 'company_admin', email: `${uid}@x.com`, createdAt: serverTimestamp() });
+  return b.commit();
+}
+function ownerChange(db, orgId, changes, logId) {
+  const b = writeBatch(db);
+  b.set(doc(db, 'platformLogs', logId), { actorUid: 'boss', at: serverTimestamp(), action: 'test', target: orgId });
+  b.update(doc(db, 'organizations', orgId), { ...changes, lastLogId: logId });
+  return b.commit();
+}
+
+let failed = 0;
+async function test(name, fn) {
+  try { await fn(); console.log('PASS', name); } catch (e) { failed++; console.log('FAIL', name, '-', e.message); }
+}
+
+const alice = as('alice'), bob = as('bob'), boss = as('boss', { owner: true });
+
+await test('customer cannot choose a longer trial', () => assertFails(register(alice, 'alice', { trialDays: 999 })));
+await test('customer cannot choose a bigger device limit', () => assertFails(register(alice, 'alice', { employeeDeviceLimit: 999 })));
+await test('customer cannot register as already paid', () => assertFails(register(alice, 'alice', { subscriptionStatus: 'active' })));
+await test('customer cannot back-date or forward-date the trial', () => assertFails(register(alice, 'alice', { trialStartedAt: ago(-100) })));
+await test('unverified email cannot register', () => assertFails(register(env.authenticatedContext('eve', { email: 'eve@x.com', email_verified: false }).firestore(), 'eve')));
+await test('company A registers', () => assertSucceeds(register(alice, 'alice')));
+await test('company B registers', () => assertSucceeds(register(bob, 'bob')));
+await test('one company per account', () => assertFails(register(alice, 'alice')));
+await test('admin manages own employees', () => assertSucceeds(setDoc(doc(alice, 'organizations/alice/employees/e1'), { name: 'Sam', rate: 10 })));
+await test('admin writes attendance, advances, settings', async () => {
+  await assertSucceeds(setDoc(doc(alice, 'organizations/alice/attendance/a1'), { employeeUid: 'e1' }));
+  await assertSucceeds(setDoc(doc(alice, 'organizations/alice/advances/v1'), { amount: 5 }));
+  await assertSucceeds(setDoc(doc(alice, 'organizations/alice/settings/company'), { companyName: 'Acme' }));
+  await assertSucceeds(getDocs(collection(alice, 'organizations/alice/employees')));
+});
+await test('ISOLATION: company B cannot read company A', async () => {
+  await assertFails(getDoc(doc(bob, 'organizations/alice')));
+  await assertFails(getDoc(doc(bob, 'organizations/alice/employees/e1')));
+  await assertFails(getDocs(collection(bob, 'organizations/alice/attendance')));
+  await assertFails(getDocs(collection(bob, 'organizations')));
+});
+await test('ISOLATION: company B cannot write into company A', async () => {
+  await assertFails(setDoc(doc(bob, 'organizations/alice/employees/x'), { name: 'x' }));
+  await assertFails(setDoc(doc(bob, 'organizations/alice/members/bob'), { role: 'company_admin', email: 'bob@x.com', createdAt: serverTimestamp() }));
+});
+await test('admin edits own profile', () => assertSucceeds(updateDoc(doc(alice, 'organizations/alice'), { companyName: 'Acme 2', employeeCount: 1, lastActiveAt: serverTimestamp() })));
+await test('admin cannot activate or extend himself', async () => {
+  await assertFails(updateDoc(doc(alice, 'organizations/alice'), { subscriptionStatus: 'active' }));
+  await assertFails(updateDoc(doc(alice, 'organizations/alice'), { trialEndsAt: ago(-999) }));
+  await assertFails(updateDoc(doc(alice, 'organizations/alice'), { employeeDeviceLimit: 999 }));
+  await assertFails(deleteDoc(doc(alice, 'organizations/alice')));
+});
+await test('OWNER: a company admin is denied platform pages', async () => {
+  await assertFails(getDocs(collection(alice, 'platformLogs')));
+  await assertFails(setDoc(doc(alice, 'platform/settings'), { trialDays: 365, deviceLimit: 999, maintenance: false, lastLogId: 'z' }));
+  await assertFails(ownerChange(alice, 'alice', { subscriptionStatus: 'active' }, 'l0'));
+});
+await test('owner lists companies but not their salary data', async () => {
+  await assertSucceeds(getDocs(collection(boss, 'organizations')));
+  await assertFails(getDocs(collection(boss, 'organizations/alice/employees')));
+});
+await test('owner change without an audit record is refused', () => assertFails(updateDoc(doc(boss, 'organizations/alice'), { status: 'suspended' })));
+await test('audit records cannot be edited or deleted', async () => {
+  await assertSucceeds(ownerChange(boss, 'alice', { employeeDeviceLimit: 30 }, 'l1'));
+  await assertFails(updateDoc(doc(boss, 'platformLogs/l1'), { action: 'other' }));
+  await assertFails(deleteDoc(doc(boss, 'platformLogs/l1')));
+});
+await test('SUSPEND blocks the company, reactivate restores it', async () => {
+  await ownerChange(boss, 'alice', { status: 'suspended' }, 'l2');
+  await assertFails(getDoc(doc(alice, 'organizations/alice/employees/e1')));
+  await assertSucceeds(getDoc(doc(alice, 'organizations/alice')));
+  await ownerChange(boss, 'alice', { status: 'active' }, 'l3');
+  await assertSucceeds(getDoc(doc(alice, 'organizations/alice/employees/e1')));
+});
+await test('TRIAL EXPIRY locks the data', async () => {
+  await seed((db) => updateDoc(doc(db, 'organizations/alice'), { trialStartedAt: ago(31) }));
+  await assertFails(getDoc(doc(alice, 'organizations/alice/employees/e1')));
+  await assertFails(setDoc(doc(alice, 'organizations/alice/attendance/a2'), { employeeUid: 'e1' }));
+});
+await test('ACTIVATION unlocks and the data is still there', async () => {
+  await ownerChange(boss, 'alice', { subscriptionStatus: 'active', activatedAt: serverTimestamp(), subscriptionEndsAt: ago(-30) }, 'l4');
+  const snap = await assertSucceeds(getDoc(doc(alice, 'organizations/alice/employees/e1')));
+  if (snap.data()?.name !== 'Sam') throw new Error('data lost');
+});
+await test('paid subscription that ended locks again', async () => {
+  await ownerChange(boss, 'alice', { subscriptionEndsAt: ago(1) }, 'l5');
+  await assertFails(getDoc(doc(alice, 'organizations/alice/employees/e1')));
+});
+await test('owner extends a trial', async () => {
+  await ownerChange(boss, 'alice', { subscriptionStatus: 'trial', trialEndsAt: ago(-7) }, 'l6');
+  await assertSucceeds(getDoc(doc(alice, 'organizations/alice/employees/e1')));
+});
+await test('maintenance mode closes company data', async () => {
+  await seed((db) => setDoc(doc(db, 'platform/settings'), { trialDays: 30, deviceLimit: 25, maintenance: true }));
+  await assertFails(getDoc(doc(bob, 'organizations/bob/employees/e1')));
+});
+await test('your original workspace is protected from new companies', async () => {
+  await seed(async (db) => {
+    await setDoc(doc(db, 'admins/omar'), {});
+    await setDoc(doc(db, 'employees/o1'), { name: 'Old', email: 'old@x.com' });
+    await setDoc(doc(db, 'advances/o2'), { amount: 1 });
+  });
+  await assertFails(getDoc(doc(bob, 'employees/o1')));
+  await assertFails(getDocs(collection(bob, 'advances')));
+  await assertFails(setDoc(doc(bob, 'admins/bob'), {}));
+  await assertSucceeds(getDoc(doc(as('omar'), 'employees/o1')));
+});
+
+await env.cleanup();
+console.log(failed ? `${failed} test(s) FAILED` : 'All security tests passed');
+process.exit(failed ? 1 : 0);

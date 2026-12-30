@@ -1,50 +1,136 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ---------- shared helpers ----------
     function signedIn() { return request.auth != null; }
     function verified() { return signedIn() && request.auth.token.email_verified == true; }
-    function isAdmin() {
-      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    // Set only by the trusted "Set platform owner" workflow. Nobody can give it to themselves.
+    function isOwner() { return verified() && request.auth.token.get('owner', false) == true; }
+    function platformValue(field, fallback) {
+      return exists(/databases/$(database)/documents/platform/settings)
+        ? get(/databases/$(database)/documents/platform/settings).data.get(field, fallback)
+        : fallback;
     }
-    function ownsEmployee(id) {
-      return verified() &&
-        get(/databases/$(database)/documents/employees/$(id)).data.email == request.auth.token.email;
+    // Every Owner change must create its audit record in the same write
+    function logged(logId, target) {
+      return !exists(/databases/$(database)/documents/platformLogs/$(logId))
+        && getAfter(/databases/$(database)/documents/platformLogs/$(logId)).data.target == target;
     }
 
-    function approvedDevice(id) {
-      return id != '' &&
-        exists(/databases/$(database)/documents/devices/$(id)) &&
-        get(/databases/$(database)/documents/devices/$(id)).data.get('active', true) != false;
-    }
+    // ---------- your original workspace (unchanged) ----------
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function ownsEmployee(id) { return verified() && get(/databases/$(database)/documents/employees/$(id)).data.email == request.auth.token.email; }
+    function approvedDevice(id) { return id != '' && exists(/databases/$(database)/documents/devices/$(id)) && get(/databases/$(database)/documents/devices/$(id)).data.get('active', true) != false; }
+    match /admins/{uid} { allow get: if signedIn() && request.auth.uid == uid; allow write: if false; }
+    match /employees/{id} { allow read: if isAdmin() || (verified() && resource.data.email == request.auth.token.email); allow write: if isAdmin(); }
+    match /devices/{deviceId} { allow get: if signedIn(); allow list, write: if false; }
+    match /attendance/{id} { allow read: if isAdmin() || ownsEmployee(resource.data.employeeUid); allow create, update: if isAdmin() && approvedDevice(request.resource.data.get('deviceId', '')); allow delete: if isAdmin(); }
+    match /advances/{id} { allow read, write: if isAdmin(); }
+    match /settings/company { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /settings/kiosk { allow read, write: if isAdmin(); }
 
-    // Admins are added only by hand in the Firebase console
-    match /admins/{uid} {
-      allow get: if signedIn() && request.auth.uid == uid;
-      allow write: if false;
-    }
-    match /employees/{id} {
-      allow read: if isAdmin() || (verified() && resource.data.email == request.auth.token.email);
-      allow write: if isAdmin();
-    }
-    // Approved devices are added only by hand in the Firebase console
-    match /devices/{deviceId} {
+    // ---------- platform (Owner) ----------
+    match /platform/settings {
       allow get: if signedIn();
-      allow list, write: if false;
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['trialDays', 'deviceLimit', 'maintenance', 'supportContact', 'lastLogId', 'updatedAt'])
+        && request.resource.data.trialDays is int && request.resource.data.trialDays >= 1 && request.resource.data.trialDays <= 365
+        && request.resource.data.deviceLimit is int && request.resource.data.deviceLimit >= 0 && request.resource.data.deviceLimit <= 100000
+        && request.resource.data.maintenance is bool
+        && logged(request.resource.data.lastLogId, 'platform');
     }
-    match /attendance/{id} {
-      allow read: if isAdmin() || ownsEmployee(resource.data.employeeUid);
-      allow create, update: if isAdmin() && approvedDevice(request.resource.data.get('deviceId', ''));
-      allow delete: if isAdmin();
+    match /platformLogs/{logId} {
+      allow read: if isOwner();
+      allow create: if isOwner()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.at == request.time;
+      allow update, delete: if false;
     }
-    match /advances/{id} {
-      allow read, write: if isAdmin();
+
+    // ---------- companies ----------
+    function isCompanyAdmin(orgId) {
+      return verified()
+        && exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.role == 'company_admin';
     }
-    match /settings/company {
-      allow read: if signedIn();
-      allow write: if isAdmin();
+    function trialEnd(org) {
+      return org.get('trialEndsAt', null) != null ? org.trialEndsAt : org.trialStartedAt + duration.value(org.trialDays, 'd');
     }
-    match /settings/kiosk {
-      allow read, write: if isAdmin();
+    function subscriptionOk(org) {
+      return (org.subscriptionStatus == 'trial' && request.time < trialEnd(org))
+        || (org.subscriptionStatus == 'active' && (org.subscriptionEndsAt == null || request.time < org.subscriptionEndsAt));
+    }
+    // Checked with the server clock, so changing the phone or PC date does nothing
+    function companyOpen(orgId) {
+      return isCompanyAdmin(orgId)
+        && get(/databases/$(database)/documents/organizations/$(orgId)).data.status == 'active'
+        && subscriptionOk(get(/databases/$(database)/documents/organizations/$(orgId)).data)
+        && platformValue('maintenance', false) == false;
+    }
+    function text(data, field, min, max) {
+      return data[field] is string && data[field].size() >= min && data[field].size() <= max;
+    }
+    function validProfile(data) {
+      return text(data, 'companyName', 2, 120) && text(data, 'companyEmail', 5, 160)
+        && text(data, 'companyPhone', 5, 40) && text(data, 'country', 2, 80)
+        && text(data, 'address', 3, 300) && text(data, 'industry', 0, 80)
+        && text(data, 'companySize', 0, 30) && text(data, 'adminName', 2, 120)
+        && text(data, 'adminPhone', 0, 40);
+    }
+    function profileFields() {
+      return ['companyName', 'companyEmail', 'companyPhone', 'country', 'address', 'industry', 'companySize', 'adminName', 'adminPhone'];
+    }
+
+    match /organizations/{orgId} {
+      allow get: if signedIn() && (request.auth.uid == orgId || isOwner() || isCompanyAdmin(orgId));
+      allow list: if isOwner();
+
+      // One company per account. Trial length and device limit come from the platform, never from the customer.
+      allow create: if verified() && request.auth.uid == orgId
+        && request.resource.data.keys().hasOnly(profileFields().concat(['adminUid', 'adminEmail', 'status', 'subscriptionStatus', 'trialStartedAt', 'trialDays', 'activatedAt', 'subscriptionEndsAt', 'employeeDeviceLimit', 'termsAcceptedAt', 'createdAt']))
+        && validProfile(request.resource.data)
+        && request.resource.data.adminUid == request.auth.uid
+        && request.resource.data.adminEmail == request.auth.token.email
+        && request.resource.data.status == 'active'
+        && request.resource.data.subscriptionStatus == 'trial'
+        && request.resource.data.trialStartedAt == request.time
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.termsAcceptedAt == request.time
+        && request.resource.data.trialDays == platformValue('trialDays', 30)
+        && request.resource.data.employeeDeviceLimit == platformValue('deviceLimit', 25)
+        && request.resource.data.activatedAt == null
+        && request.resource.data.subscriptionEndsAt == null
+        && platformValue('maintenance', false) == false
+        && getAfter(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.role == 'company_admin';
+
+      // Company admin: own profile and usage counters only. Never subscription, status or limits.
+      allow update: if (isCompanyAdmin(orgId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(profileFields().concat(['employeeCount', 'lastActiveAt']))
+          && validProfile(request.resource.data))
+        || (isOwner()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'subscriptionStatus', 'trialEndsAt', 'activatedAt', 'subscriptionEndsAt', 'employeeDeviceLimit', 'lastLogId'])
+          && request.resource.data.status in ['active', 'suspended']
+          && request.resource.data.subscriptionStatus in ['trial', 'active']
+          && request.resource.data.employeeDeviceLimit is int && request.resource.data.employeeDeviceLimit >= 0
+          && logged(request.resource.data.lastLogId, orgId));
+      allow delete: if false;
+
+      match /members/{uid} {
+        allow get: if signedIn() && (request.auth.uid == uid || isOwner());
+        allow list: if isOwner() || isCompanyAdmin(orgId);
+        allow create: if verified() && request.auth.uid == orgId && uid == orgId
+          && request.resource.data.keys().hasOnly(['role', 'email', 'createdAt'])
+          && request.resource.data.role == 'company_admin'
+          && !exists(/databases/$(database)/documents/organizations/$(orgId))
+          && existsAfter(/databases/$(database)/documents/organizations/$(orgId));
+        allow update, delete: if false;
+      }
+
+      match /employees/{id} { allow read, write: if companyOpen(orgId); }
+      match /attendance/{id} { allow read, write: if companyOpen(orgId); }
+      match /advances/{id} { allow read, write: if companyOpen(orgId); }
+      match /settings/{id} { allow read, write: if id in ['company', 'kiosk'] && companyOpen(orgId); }
     }
   }
 }

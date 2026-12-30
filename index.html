@@ -572,7 +572,8 @@
       collection,
       query,
       where,
-      serverTimestamp
+      serverTimestamp,
+      writeBatch
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     /* ============================================================
@@ -646,6 +647,35 @@
         jobTitle: 'Job Title / Department',
         hourlyRate: 'Rate (rate × hours ÷ 26)',
         adminPwTitle: 'Admin password',
+        regStart: 'Register your company — free trial',
+        regTitle: 'Register your company',
+        regSubtitle: 'Your company gets its own private workspace with a free trial.',
+        regCompanySection: 'Company',
+        regAdminSection: 'Company administrator',
+        regCountry: 'Country',
+        regIndustry: 'Industry',
+        regSize: 'Number of employees',
+        regAdminEmail: 'Administrator email',
+        regTerms: 'I accept the',
+        regTermsLink: 'terms of use and privacy notice',
+        regSubmit: 'Create company',
+        regWorking: 'Creating your company…',
+        regDone: 'Your company is ready. Welcome!',
+        regDenied: 'The server refused the registration. Please contact support.',
+        regIncomplete: 'Please fill in every field marked *.',
+        regAcceptTerms: 'You must accept the terms first.',
+        regEmailUsed: 'This email already has an account. Sign in first, then press Register your company.',
+        regVerify: 'We sent a confirmation link to your email. Open it (check Spam too), then come back and continue.',
+        regEdit: 'Edit details',
+        regNotVerified: 'Your email is not confirmed yet.',
+        trialLeft: 'Free trial: {days} days left',
+        subLeft: 'Subscription: {days} days left',
+        lock_trialEnded: 'Your free trial has ended',
+        lock_subEnded: 'Your subscription has ended',
+        lock_suspended: 'This company account is suspended',
+        lock_maintenance: 'Down for maintenance',
+        lockSafe: 'Your data is safe and nothing was deleted. It opens again as soon as the account is activated.',
+        lockContact: 'To activate, contact:',
         secCompany: 'Company',
         secAttendance: 'Attendance',
         secPayroll: 'Payroll',
@@ -933,6 +963,35 @@
         jobTitle: 'المسمى الوظيفي / القسم',
         hourlyRate: 'السعر (السعر × الساعات ÷ ٢٦)',
         adminPwTitle: 'كلمة مرور المدير',
+        regStart: 'سجّل شركتك — تجربة مجانية',
+        regTitle: 'تسجيل شركتك',
+        regSubtitle: 'تحصل شركتك على مساحة خاصة بها مع فترة تجريبية مجانية.',
+        regCompanySection: 'الشركة',
+        regAdminSection: 'مدير الشركة',
+        regCountry: 'الدولة',
+        regIndustry: 'مجال العمل',
+        regSize: 'عدد الموظفين',
+        regAdminEmail: 'بريد المدير',
+        regTerms: 'أوافق على',
+        regTermsLink: 'شروط الاستخدام وإشعار الخصوصية',
+        regSubmit: 'إنشاء الشركة',
+        regWorking: 'جارٍ إنشاء شركتك…',
+        regDone: 'شركتك جاهزة. أهلاً بك!',
+        regDenied: 'رفض الخادم التسجيل. يرجى التواصل مع الدعم.',
+        regIncomplete: 'يرجى ملء كل الحقول المعلمة بـ *.',
+        regAcceptTerms: 'يجب الموافقة على الشروط أولاً.',
+        regEmailUsed: 'هذا البريد لديه حساب بالفعل. سجّل الدخول أولاً ثم اضغط سجّل شركتك.',
+        regVerify: 'أرسلنا رابط تأكيد إلى بريدك. افتحه (تحقق من الرسائل غير المرغوبة) ثم عد وتابع.',
+        regEdit: 'تعديل البيانات',
+        regNotVerified: 'لم يتم تأكيد بريدك بعد.',
+        trialLeft: 'الفترة التجريبية: باقي {days} يوم',
+        subLeft: 'الاشتراك: باقي {days} يوم',
+        lock_trialEnded: 'انتهت الفترة التجريبية',
+        lock_subEnded: 'انتهى الاشتراك',
+        lock_suspended: 'حساب هذه الشركة موقوف',
+        lock_maintenance: 'النظام تحت الصيانة',
+        lockSafe: 'بياناتك محفوظة ولم يُحذف أي شيء. ستفتح مرة أخرى فور تفعيل الحساب.',
+        lockContact: 'للتفعيل تواصل مع:',
         secCompany: 'الشركة',
         secAttendance: 'الحضور',
         secPayroll: 'الرواتب',
@@ -1232,8 +1291,10 @@
     const updateDoc = (...a) => saveLocally(cloudUpdate(...a));
     const deleteDoc = (...a) => saveLocally(cloudDelete(...a));
 
-    const publicCol = (name) => collection(db, name);
-    const publicDoc = (name, id) => doc(db, name, id);
+    // Each registered company has its own separate space. Your original workspace stays where it was.
+    const wsPath = (name) => state.orgId ? ['organizations', state.orgId, name] : [name];
+    const publicCol = (name) => collection(db, ...wsPath(name));
+    const publicDoc = (name, id) => doc(db, ...wsPath(name), id);
 
     /* ============================================================
        4. APPLICATION STATE
@@ -1269,6 +1330,7 @@
         soundEnabled: true, vibrationEnabled: true, showScanPhoto: true, autoLockMinutes: 3
       },
       settingsTab: 'company',
+      orgId: null, org: null, access: null, platform: {}, regDraft: {}, regBusy: false,
       currentEmployee: null,
       empFilter: { search: '', status: 'all' },
       logFilter: { empId: 'all', from: '', to: '', type: 'all' },
@@ -1277,6 +1339,7 @@
     };
 
     let html5QrInstance = null;
+    const DEFAULT_SETTINGS = JSON.stringify(state.settings);
 
     // Personal choices, kept on this device only
     const prefs = { textSize: 'medium', reduceMotion: false, startPage: 'overview' };
@@ -1688,11 +1751,55 @@
       deviceUnsub = null;
     }
 
-    function subscribeData() {
+    const REG_KEY = 'wt-register';
+    const ORG_FIELDS = ['companyName', 'companyEmail', 'companyPhone', 'country', 'address', 'industry', 'companySize', 'adminName', 'adminPhone'];
+    const pendingRegistration = () => { try { return JSON.parse(localStorage.getItem(REG_KEY)); } catch { return null; } };
+    let workspaceRun = 0;
+
+    // Nothing from one workspace may stay in memory when another one opens
+    function resetWorkspace() {
+      state.orgId = null;
+      state.org = null;
+      state.access = null;
+      state.platform = {};
+      state.settings = JSON.parse(DEFAULT_SETTINGS);
+      state.employees = [];
+      state.attendance = [];
+      state.advances = [];
+      state.currentEmployee = null;
+    }
+
+    async function findWorkspace(user) {
+      const hintKey = `wt-ws-${user.uid}`;
+      try {
+        if ((await getDoc(doc(db, 'admins', user.uid))).exists()) return 'legacy';
+      } catch {}
+      try {
+        const snap = await getDoc(doc(db, 'organizations', user.uid));
+        if (snap.exists()) {
+          try { localStorage.setItem(hintKey, 'company'); } catch {}
+          return 'company';
+        }
+      } catch {
+        try { if (localStorage.getItem(hintKey) === 'company') return 'company'; } catch {}
+      }
+      const reg = pendingRegistration();
+      if (reg && reg.loginEmail === String(user.email || '').toLowerCase()) return 'register';
+      return 'legacy';
+    }
+
+    async function subscribeData() {
+      const run = ++workspaceRun;
+      const user = state.user;
       stopDeviceCheck();
       clearSubscriptions();
+      resetWorkspace();
       state.role = 'loading';
       render();
+      const found = await findWorkspace(user);
+      if (run !== workspaceRun || state.user !== user) return;
+      if (found === 'company') { subscribeCompany(); return; }
+      if (found === 'register') { state.role = 'register'; render(); finishRegistration(); return; }
       let allowed = null;
       const apply = (ok) => {
         if (ok === allowed) return;
@@ -1720,12 +1827,280 @@
             <p class="text-sm text-slate-300">${escapeHtml(t('deviceHelp'))}</p>
             <input id="device-id" readonly dir="ltr" value="${DEVICE_ID}" class="glass-input w-full rounded-xl px-3 py-2.5 text-xs font-mono text-center" />
             <div class="flex justify-center gap-2">
+              <button type="button" class="reg-start px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('regStart'))}</button>
               <button id="device-copy" class="px-4 py-2 rounded-xl bg-emerald-500 text-xs font-bold">${escapeHtml(t('copyId'))}</button>
               <button id="device-retry" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('retry'))}</button>
               <button id="logout-btn" class="px-4 py-2 rounded-xl bg-rose-500/20 text-rose-300 text-xs font-semibold">${escapeHtml(t('logout'))}</button>
             </div>
           </div>
         </div>`;
+    }
+
+    const listenInto = (target) => (ref, next, label) => target.push(onSnapshot(ref, { includeMetadataChanges: true }, (snap) => {
+      pendingUploads[label] = Boolean(snap.metadata?.hasPendingWrites);
+      next(snap);
+      updateSyncBadge();
+    }, snapErr(label)));
+    const onSettings = (snap) => {
+      if (snap.exists()) state.settings = { ...state.settings, ...snap.data() };
+      if (state.role !== 'loading') render();
+    };
+    function listenAdminData(target) {
+      const listen = listenInto(target);
+      listen(publicDoc('settings', 'company'), onSettings, 'Settings');
+      listen(publicDoc('settings', 'kiosk'), onSettings, 'Kiosk PIN');
+      listen(publicCol('employees'), (snap) => { state.employees = rows(snap).sort(byName); reportUsage(snap); render(); }, 'Employees');
+      listen(publicCol('attendance'), (snap) => { state.attendance = rows(snap).sort(newestFirst); render(); }, 'Attendance');
+      listen(publicCol('advances'), (snap) => { state.advances = rows(snap); render(); }, 'Advances');
+    }
+
+    /* ---------- registered companies ---------- */
+    const millisOf = (value) => value ? toDateObj(value).getTime() : 0;
+    function companyStatus(org, platform = {}) {
+      const now = Date.now();
+      const trial = org.subscriptionStatus === 'trial';
+      const end = trial
+        ? millisOf(org.trialEndsAt) || (millisOf(org.trialStartedAt) || now) + (org.trialDays || 30) * 86400000
+        : millisOf(org.subscriptionEndsAt);
+      const days = end ? Math.max(0, Math.ceil((end - now) / 86400000)) : null;
+      let reason = '';
+      if (platform.maintenance) reason = 'maintenance';
+      else if (org.status !== 'active') reason = 'suspended';
+      else if (end && now >= end) reason = trial ? 'trialEnded' : 'subEnded';
+      return { open: !reason, reason, trial, end, days };
+    }
+
+    // Lets the platform owner see company size and activity without reading salaries
+    let usageReported = false;
+    function reportUsage(snap) {
+      if (!state.orgId || usageReported || snap.metadata?.fromCache) return;
+      usageReported = true;
+      cloudUpdate(doc(db, 'organizations', state.orgId), { employeeCount: state.employees.length, lastActiveAt: serverTimestamp() }).catch(() => {});
+    }
+
+    function subscribeCompany() {
+      state.orgId = state.user.uid;
+      usageReported = false;
+      Object.keys(pendingUploads).forEach((k) => delete pendingUploads[k]);
+      let open = null;
+      let dataUnsubs = [];
+      const stopData = () => { dataUnsubs.forEach((fn) => { try { fn(); } catch {} }); dataUnsubs = []; };
+      const evaluate = () => {
+        if (!state.org) return;
+        state.access = companyStatus(state.org, state.platform);
+        if (state.access.open !== open) {
+          open = state.access.open;
+          stopData();
+          if (open) {
+            state.role = 'admin';
+            listenAdminData(dataUnsubs);
+          } else {
+            stopKioskScanner();
+            closeAdmin();
+            state.employees = [];
+            state.attendance = [];
+            state.advances = [];
+            state.role = 'locked';
+          }
+        }
+        render();
+      };
+      state.unsubs.push(stopData);
+      state.unsubs.push(onSnapshot(doc(db, 'organizations', state.orgId), (snap) => {
+        if (!snap.exists()) return;
+        state.org = snap.data({ serverTimestamps: 'estimate' });
+        evaluate();
+      }, snapErr('Company')));
+      state.unsubs.push(onSnapshot(doc(db, 'platform', 'settings'), (snap) => {
+        state.platform = snap.exists() ? snap.data() : {};
+        evaluate();
+      }, () => {}));
+      // Lock on time even if the app is left open
+      let shownDays = null;
+      const timer = setInterval(() => {
+        if (!state.org) return;
+        const next = companyStatus(state.org, state.platform);
+        if (next.open !== open || next.days !== shownDays) { shownDays = next.days; evaluate(); }
+      }, 60000);
+      state.unsubs.push(() => clearInterval(timer));
+    }
+
+    async function finishRegistration() {
+      const reg = pendingRegistration();
+      const user = auth.currentUser;
+      if (!reg || !user || !user.emailVerified || state.regBusy) return;
+      state.regBusy = true;
+      render();
+      try {
+        await user.getIdToken(true);
+        const platform = (await getDoc(doc(db, 'platform', 'settings'))).data() || {};
+        const org = Object.fromEntries(ORG_FIELDS.map((key) => [key, String(reg[key] || '')]));
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'organizations', user.uid), {
+          ...org,
+          adminUid: user.uid,
+          adminEmail: user.email,
+          status: 'active',
+          subscriptionStatus: 'trial',
+          trialStartedAt: serverTimestamp(),
+          createdAt: serverTimestamp(),
+          termsAcceptedAt: serverTimestamp(),
+          trialDays: platform.trialDays ?? 30,
+          employeeDeviceLimit: platform.deviceLimit ?? 25,
+          activatedAt: null,
+          subscriptionEndsAt: null
+        });
+        batch.set(doc(db, 'organizations', user.uid, 'members', user.uid), { role: 'company_admin', email: user.email, createdAt: serverTimestamp() });
+        await batch.commit();
+        await cloudSet(doc(db, 'organizations', user.uid, 'settings', 'company'), {
+          companyName: org.companyName, companyPhone: org.companyPhone, companyEmail: org.companyEmail, companyAddress: org.address, updatedAt: serverTimestamp()
+        });
+        try {
+          localStorage.removeItem(REG_KEY);
+          localStorage.setItem(`wt-ws-${user.uid}`, 'company');
+        } catch {}
+        state.regDraft = {};
+        state.regBusy = false;
+        showToast(t('regDone'), 'success');
+        subscribeData();
+      } catch (err) {
+        state.regBusy = false;
+        console.error('Registration', err);
+        showToast(err.code === 'permission-denied' ? t('regDenied') : err.message, 'error');
+        render();
+      }
+    }
+
+    async function submitRegistration(form) {
+      const fd = new FormData(form);
+      const get = (key) => String(fd.get(key) || '').trim();
+      const data = Object.fromEntries(ORG_FIELDS.map((key) => [key, get(key)]));
+      const signedIn = auth.currentUser;
+      data.loginEmail = (signedIn ? signedIn.email : get('loginEmail')).toLowerCase();
+      if (data.companyName.length < 2 || data.adminName.length < 2 || data.country.length < 2 || data.address.length < 3 || data.companyPhone.length < 5 || data.companyEmail.length < 5) {
+        showToast(t('regIncomplete'), 'error');
+        return;
+      }
+      if (!fd.get('terms')) { showToast(t('regAcceptTerms'), 'error'); return; }
+      // The password is never stored on the device
+      try { localStorage.setItem(REG_KEY, JSON.stringify(data)); } catch {}
+      try {
+        if (!signedIn) {
+          const cred = await createUserWithEmailAndPassword(auth, data.loginEmail, String(fd.get('password') || ''));
+          await updateProfile(cred.user, { displayName: data.adminName });
+          await sendEmailVerification(cred.user);
+          showToast(t('verifySent'), 'success');
+        } else if (signedIn.emailVerified) {
+          await finishRegistration();
+        } else {
+          await sendEmailVerification(signedIn);
+          showToast(t('verifySent'), 'success');
+          render();
+        }
+      } catch (err) {
+        if (!auth.currentUser) { try { localStorage.removeItem(REG_KEY); } catch {} }
+        showToast(err.code === 'auth/email-already-in-use' ? t('regEmailUsed') : err.message, 'error');
+      }
+    }
+
+    const REG_REQUIRED = ['companyName', 'companyEmail', 'companyPhone', 'country', 'address', 'adminName', 'loginEmail', 'password'];
+    function regField(name, label, type = 'text', value = '', max = 120) {
+      const required = REG_REQUIRED.includes(name);
+      const ltr = ['email', 'tel', 'password'].includes(type) ? 'dir="ltr"' : '';
+      return `<div>
+        <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t(label))}${required ? ' *' : ''}</label>
+        <input name="${name}" type="${type}" ${required ? 'required' : ''} ${ltr} ${type === 'password' ? 'minlength="8"' : `maxlength="${max}" value="${escapeHtml(value)}"`} class="glass-input w-full rounded-xl px-4 py-2.5 text-sm" />
+      </div>`;
+    }
+
+    function renderRegisterView() {
+      const user = state.user;
+      const saved = pendingRegistration();
+      const waiting = Boolean(user && !user.emailVerified && saved && saved.loginEmail === String(user.email).toLowerCase() && !state.regDraft.editing);
+      const v = { ...(saved || {}), ...state.regDraft };
+      const sizes = ['1-10', '11-50', '51-200', '200+'];
+      const form = `
+        <form id="reg-form" class="space-y-3.5">
+          <h3 class="text-sm font-bold text-emerald-300">${escapeHtml(t('regCompanySection'))}</h3>
+          <div class="grid sm:grid-cols-2 gap-3">
+            ${regField('companyName', 'companyName', 'text', v.companyName)}
+            ${regField('companyEmail', 'companyEmail', 'email', v.companyEmail, 160)}
+            ${regField('companyPhone', 'companyPhone', 'tel', v.companyPhone, 40)}
+            ${regField('country', 'regCountry', 'text', v.country, 80)}
+            <div class="sm:col-span-2">${regField('address', 'companyAddress', 'text', v.address, 300)}</div>
+            ${regField('industry', 'regIndustry', 'text', v.industry, 80)}
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('regSize'))}</label>
+              <select name="companySize" class="glass-input w-full rounded-xl px-4 py-2.5 text-sm">
+                <option value="">—</option>
+                ${sizes.map((n) => `<option value="${n}" ${v.companySize === n ? 'selected' : ''}>${n}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <h3 class="text-sm font-bold text-emerald-300 pt-2">${escapeHtml(t('regAdminSection'))}</h3>
+          <div class="grid sm:grid-cols-2 gap-3">
+            ${regField('adminName', 'fullName', 'text', v.adminName || user?.displayName || '')}
+            ${regField('adminPhone', 'phone', 'tel', v.adminPhone, 40)}
+            ${user
+              ? `<p class="sm:col-span-2 text-xs text-slate-300" dir="ltr">${escapeHtml(user.email)}</p>`
+              : regField('loginEmail', 'regAdminEmail', 'email', v.loginEmail, 160) + regField('password', 'password', 'password')}
+          </div>
+          <label class="flex items-start gap-2 text-xs text-slate-300">
+            <input type="checkbox" name="terms" required class="mt-0.5" />
+            <span>${escapeHtml(t('regTerms'))} <a href="terms.html" target="_blank" class="text-emerald-300 underline">${escapeHtml(t('regTermsLink'))}</a></span>
+          </label>
+          <button type="submit" ${state.regBusy ? 'disabled' : ''} class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm">${escapeHtml(t(state.regBusy ? 'regWorking' : 'regSubmit'))}</button>
+        </form>`;
+      const verify = `
+        <div class="space-y-4 text-center">
+          <p class="text-sm text-slate-300 leading-relaxed">${escapeHtml(t('regVerify'))}</p>
+          <p class="text-sm font-bold text-white" dir="ltr">${escapeHtml(user?.email || '')}</p>
+          <div class="flex flex-wrap justify-center gap-2">
+            <button id="reg-verified" class="px-4 py-2 rounded-xl bg-emerald-500 text-white text-xs font-bold">${escapeHtml(t('verifyDone'))}</button>
+            <button id="resend-btn" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('verifyResend'))}</button>
+            <button id="reg-edit" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('regEdit'))}</button>
+          </div>
+        </div>`;
+      return `
+        <div class="min-h-screen flex items-center justify-center p-4">
+          <div class="glass-strong rounded-[2rem] max-w-2xl w-full p-6 sm:p-8 space-y-5">
+            <div class="text-center space-y-1">
+              <h2 class="text-xl font-extrabold text-white">${escapeHtml(t('regTitle'))}</h2>
+              <p class="text-xs text-slate-400">${escapeHtml(t('regSubtitle'))}</p>
+            </div>
+            ${waiting ? verify : form}
+            <div class="flex justify-center gap-3">
+              <button id="lang-btn" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('langToggle'))}</button>
+              ${user
+                ? `<button id="logout-btn" class="px-4 py-2 rounded-xl bg-rose-500/20 text-rose-300 text-xs font-semibold">${escapeHtml(t('logout'))}</button>`
+                : `<button id="reg-back" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('backToSignIn'))}</button>`}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderLockedView() {
+      const reason = state.access?.reason || 'suspended';
+      return `
+        <div class="min-h-screen flex items-center justify-center p-4">
+          <div class="glass-strong rounded-[2rem] max-w-md w-full p-8 text-center space-y-4">
+            <h2 class="text-xl font-extrabold text-amber-300">${escapeHtml(t(`lock_${reason}`))}</h2>
+            <p class="text-sm font-bold text-white">${escapeHtml(state.org?.companyName || '')}</p>
+            <p class="text-sm text-slate-300 leading-relaxed">${escapeHtml(t('lockSafe'))}</p>
+            ${state.platform.supportContact ? `<p class="text-sm text-slate-200">${escapeHtml(t('lockContact'))}<br><b dir="ltr">${escapeHtml(state.platform.supportContact)}</b></p>` : ''}
+            <div class="flex justify-center gap-3">
+              <button id="lang-btn" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('langToggle'))}</button>
+              <button id="logout-btn" class="px-4 py-2 rounded-xl bg-rose-500/20 text-rose-300 text-xs font-semibold">${escapeHtml(t('logout'))}</button>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function companyBanner() {
+      const a = state.access;
+      if (!state.orgId || !a || a.days === null || (!a.trial && a.days > 7)) return '';
+      const tone = a.days <= 3 ? 'border-rose-400/50 text-rose-300' : a.days <= 7 ? 'border-amber-400/50 text-amber-300' : 'border-emerald-400/30 text-emerald-300';
+      return `<div class="mb-4 glass rounded-2xl border ${tone} px-4 py-2.5 text-xs font-bold no-print">${escapeHtml(t(a.trial ? 'trialLeft' : 'subLeft').replace('{days}', a.days))}</div>`;
     }
 
     async function subscribeApproved() {
@@ -1743,23 +2118,11 @@
         snapErr('Sign-in check failed')(err);
       }
 
-      const listen = (ref, next, label) => state.unsubs.push(onSnapshot(ref, { includeMetadataChanges: true }, (snap) => {
-        pendingUploads[label] = Boolean(snap.metadata?.hasPendingWrites);
-        next(snap);
-        updateSyncBadge();
-      }, snapErr(label)));
-      const onSettings = (snap) => {
-        if (snap.exists()) state.settings = { ...state.settings, ...snap.data() };
-        if (state.role !== 'loading') render();
-      };
+      const listen = listenInto(state.unsubs);
 
       if (isAdmin) {
         state.role = 'admin';
-        listen(publicDoc('settings', 'company'), onSettings, 'Settings');
-        listen(publicDoc('settings', 'kiosk'), onSettings, 'Kiosk PIN');
-        listen(publicCol('employees'), (snap) => { state.employees = rows(snap).sort(byName); render(); }, 'Employees');
-        listen(publicCol('attendance'), (snap) => { state.attendance = rows(snap).sort(newestFirst); render(); }, 'Attendance');
-        listen(publicCol('advances'), (snap) => { state.advances = rows(snap); render(); }, 'Advances');
+        listenAdminData(state.unsubs);
         render();
         return;
       }
@@ -2609,6 +2972,7 @@
                   <button id="auth-forgot-link" class="text-xs text-emerald-300 hover:text-emerald-200 font-medium">${escapeHtml(t('forgotPassword'))}</button>
                 </div>
               ` : ''}
+              <button type="button" class="reg-start w-full py-2.5 rounded-xl border border-emerald-400/50 text-emerald-300 text-sm font-bold">${escapeHtml(t('regStart'))}</button>
             `}
           </div>
         </div>`;
@@ -2631,6 +2995,7 @@
                 <button id="verify-btn" class="px-4 py-2 rounded-xl bg-emerald-500 text-white text-xs font-semibold">${escapeHtml(t('verifyDone'))}</button>
                 <button id="resend-btn" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('verifyResend'))}</button>
               </div>` : ''}
+            <button type="button" class="reg-start text-xs font-bold text-emerald-300 underline">${escapeHtml(t('regStart'))}</button>
             <div class="flex justify-center gap-3">
               <span class="sync-badge text-[11px] font-semibold text-slate-300 no-print">${escapeHtml(syncText())}</span>
               <button type="button" class="theme-btn px-3 py-1.5 rounded-full bg-white/10 text-sm no-print" title="${escapeHtml(t('themeToggle'))}" aria-label="${escapeHtml(t('themeToggle'))}"></button>
@@ -3604,6 +3969,13 @@
 
       try {
         await setDoc(publicDoc('settings', 'company'), { ...data, updatedAt: serverTimestamp(), updatedBy: auth.currentUser?.email || '' }, { merge: true });
+        if (state.orgId && section === 'company') {
+          const profile = {};
+          [['companyName', 'companyName', 2], ['companyPhone', 'companyPhone', 5], ['companyEmail', 'companyEmail', 5], ['address', 'companyAddress', 3]].forEach(([to, from, min]) => {
+            if (String(data[from] || '').length >= min) profile[to] = String(data[from]);
+          });
+          if (Object.keys(profile).length) cloudUpdate(doc(db, 'organizations', state.orgId), profile).catch(() => {});
+        }
         showToast(t('settingsSaved'), 'success');
       } catch (err) {
         showToast(err.message, 'error');
@@ -3892,7 +4264,7 @@
               </div>
             </header>
             <main class="flex-1 min-w-0 p-4 sm:p-6 max-w-7xl w-full mx-auto ${enterClass()}">
-              ${bodyHtml}
+              ${companyBanner()}${bodyHtml}
             </main>
           </div>
         </div>`;
@@ -4045,6 +4417,8 @@
       const liveReader = state.kioskRunning ? document.getElementById('kiosk-reader') : null;
 
       if (state.role === 'guest') app.innerHTML = renderAuthView();
+      else if (state.role === 'register') app.innerHTML = renderRegisterView();
+      else if (state.role === 'locked') app.innerHTML = renderLockedView();
       else if (state.role === 'pending') app.innerHTML = renderPendingView();
       else if (state.role === 'blocked') app.innerHTML = renderBlockedView();
       else if (state.role === 'admin') app.innerHTML = renderAdminShell();
@@ -4097,6 +4471,30 @@
         clearSubscriptions();
         await signOut(auth);
       };
+
+      document.querySelectorAll('.reg-start').forEach((btn) => {
+        btn.onclick = () => { state.role = 'register'; render(); };
+      });
+      if (state.role === 'register') {
+        const regForm = document.getElementById('reg-form');
+        if (regForm) {
+          regForm.oninput = (e) => {
+            if (e.target.name && !['password', 'terms'].includes(e.target.name)) state.regDraft[e.target.name] = e.target.value;
+          };
+          regForm.onsubmit = (e) => { e.preventDefault(); state.regDraft.editing = false; submitRegistration(regForm); };
+        }
+        const back = document.getElementById('reg-back');
+        if (back) back.onclick = () => { state.role = 'guest'; render(); };
+        const edit = document.getElementById('reg-edit');
+        if (edit) edit.onclick = () => { state.regDraft.editing = true; render(); };
+        const done = document.getElementById('reg-verified');
+        if (done) done.onclick = async () => {
+          await auth.currentUser.reload();
+          state.user = auth.currentUser;
+          if (auth.currentUser.emailVerified) finishRegistration();
+          else showToast(t('regNotVerified'), 'warning');
+        };
+      }
 
       // Auth events
       if (state.role === 'guest') {
@@ -4556,13 +4954,13 @@
       onAuthStateChanged(auth, (user) => {
         closeAdmin();
         state.user = user;
-        state.employees = [];
-        state.attendance = [];
-        state.advances = [];
-        state.currentEmployee = null;
+        resetWorkspace();
+        state.regDraft = {};
+        state.regBusy = false;
         if (user) {
           subscribeData();
         } else {
+          workspaceRun++;
           stopDeviceCheck();
           clearSubscriptions();
           state.role = 'guest';

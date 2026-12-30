@@ -1,0 +1,5 @@
+{
+  "type": "module",
+  "private": true,
+  "dependencies": { "firebase-admin": "^13.0.0", "nodemailer": "^7.0.0" }
+}

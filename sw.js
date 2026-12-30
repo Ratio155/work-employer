@@ -1,5 +1,5 @@
 // Keeps a copy of the app on this device so it opens without internet.
-const CACHE = 'worktrack-v1';
+const CACHE = 'worktrack-v2';
 const FIREBASE = 'https://www.gstatic.com/firebasejs/11.6.1/';
 const SCRIPTS = [
   'https://cdn.tailwindcss.com/',
@@ -35,7 +35,10 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
 
   // The app page: newest version when online, saved copy when not
-  if (request.mode === 'navigate' && url.origin === self.location.origin) {
+  // Only the app itself is saved for offline use, not the owner or terms pages
+  const scope = new URL(self.registration.scope).pathname;
+  const isApp = url.pathname === scope || url.pathname === `${scope}index.html`;
+  if (request.mode === 'navigate' && url.origin === self.location.origin && isApp) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);
       try {
