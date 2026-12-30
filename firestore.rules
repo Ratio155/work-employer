@@ -95,6 +95,27 @@ service cloud.firestore {
     }
     function phoneEmployee(orgId) { return get(devicePath(orgId, request.auth.uid)).data.employeeId; }
 
+    function punchStateOk() {
+      return request.resource.data.keys().hasOnly(['at', 'logId']) && request.resource.data.at == request.time;
+    }
+    function phonePunch(orgId) {
+      let p = request.resource.data;
+      let employeeId = phoneEmployee(orgId);
+      let emp = get(/databases/$(database)/documents/organizations/$(orgId)/employees/$(employeeId)).data;
+      let site = get(/databases/$(database)/documents/organizations/$(orgId)/locations/$(p.locationId)).data;
+      return p.keys().hasOnly(['employeeUid', 'employeeName', 'type', 'timestamp', 'source', 'deviceId', 'locationId', 'locationName', 'lat', 'lng', 'accuracy'])
+        && p.employeeUid == employeeId && emp.get('active', true) != false && p.employeeName == emp.name
+        && p.type in ['in', 'out']
+        && p.timestamp == request.time
+        && p.source == 'phone' && p.deviceId == request.auth.uid
+        && site.active == true && p.locationName == site.name
+        && p.lat is number && p.lng is number && p.accuracy is number && p.accuracy >= 0 && p.accuracy <= 200
+        && (site.restrict == false || latlng.value(p.lat, p.lng).distance(latlng.value(site.lat, site.lng)) <= site.radius)
+        && (site.departments.size() == 0 || emp.get('department', '') in site.departments)
+        && (emp.get('locationId', '') == '' || emp.get('locationId', '') == p.locationId)
+        && getAfter(/databases/$(database)/documents/organizations/$(orgId)/punchState/$(employeeId)).data.at == request.time;
+    }
+
     match /organizations/{orgId} {
       allow get: if signedIn() && (request.auth.uid == orgId || isOwner() || isCompanyAdmin(orgId));
       allow list: if isOwner();
@@ -147,42 +168,20 @@ service cloud.firestore {
       match /attendance/{id} {
         allow read: if companyOpen(orgId) || (isPhone(orgId) && resource.data.employeeUid == phoneEmployee(orgId) && companyActive(orgId));
         allow write: if companyOpen(orgId);
+        // Clock in / out from a connected phone: server time, own record only, inside the allowed area
+        allow create: if isPhone(orgId) && companyActive(orgId) && phonePunch(orgId);
       }
-      match /advances/{id} { allow read, write: if companyOpen(orgId); }
-
-      // Phase 5: work sites, and phone clock-in checked by the server
-      match /locations/{id} {
+      // Stops the same employee punching twice within a minute
+      match /punchState/{employeeId} {
+        allow create: if isPhone(orgId) && phoneEmployee(orgId) == employeeId && punchStateOk();
+        allow update: if isPhone(orgId) && phoneEmployee(orgId) == employeeId && punchStateOk()
+          && request.time > resource.data.at + duration.value(60, 's');
+      }
+      match /locations/{locationId} {
         allow read: if companyOpen(orgId) || (isPhone(orgId) && companyActive(orgId));
         allow write: if companyOpen(orgId);
       }
-      // Live location of clocked-in phones
-      match /live/{deviceId} {
-        allow read: if companyOpen(orgId);
-        allow create, update: if isPhone(orgId) && request.auth.uid == deviceId && companyActive(orgId)
-          && request.resource.data.keys().hasOnly(['employeeId', 'name', 'lat', 'lng', 'accuracy', 'at'])
-          && request.resource.data.employeeId == phoneEmployee(orgId)
-          && text(request.resource.data, 'name', 0, 120)
-          && request.resource.data.lat is number && request.resource.data.lng is number
-          && request.resource.data.at == request.time;
-        allow delete: if (signedIn() && request.auth.uid == deviceId) || companyOpen(orgId);
-      }
-      function atSite(d) {
-        let site = get(/databases/$(database)/documents/organizations/$(orgId)/locations/$(d.siteId)).data;
-        return site.active == true && d.accuracy <= 100
-          && latlng.value(d.lat, d.lng).distance(latlng.value(site.lat, site.lng)) <= site.radius;
-      }
-      match /attendance/{punchId} {
-        allow create: if isPhone(orgId) && companyActive(orgId)
-          && request.resource.data.keys().hasOnly(['employeeUid', 'employeeName', 'type', 'timestamp', 'source', 'deviceId', 'editedByAdmin', 'adminNote', 'siteId', 'lat', 'lng', 'accuracy'])
-          && request.resource.data.employeeUid == phoneEmployee(orgId)
-          && request.resource.data.type in ['in', 'out']
-          && request.resource.data.timestamp == request.time
-          && request.resource.data.source == 'phone'
-          && request.resource.data.deviceId == request.auth.uid
-          && request.resource.data.editedByAdmin == false
-          && request.resource.data.adminNote == ''
-          && atSite(request.resource.data);
-      }
+      match /advances/{id} { allow read, write: if companyOpen(orgId); }
       match /settings/{id} {
         allow read: if (id in ['company', 'kiosk'] && companyOpen(orgId)) || (id == 'company' && isPhone(orgId) && companyActive(orgId));
         allow write: if id in ['company', 'kiosk'] && companyOpen(orgId);
