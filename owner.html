@@ -36,7 +36,7 @@
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, sendPasswordResetEmail, sendEmailVerification, signOut } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
-import { getFirestore, doc, collection, onSnapshot, query, orderBy, limit, writeBatch, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+import { getFirestore, doc, collection, getDocs, increment, onSnapshot, query, orderBy, limit, writeBatch, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
 const fbApp = initializeApp({
   apiKey: 'AIzaSyDb_ZQ7-z11Z5Wec4Fa04B7kNkTgb6o7bM', authDomain: 'work-employer.firebaseapp.com',
@@ -153,6 +153,32 @@ function renderDetail() {
       ${o.status === 'active' ? '<button class="danger" data-act="suspend">Suspend</button>' : '<button data-act="reactivate">Reactivate</button>'}
     </div>`;
   box.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => actions[b.dataset.act](o); });
+  box.insertAdjacentHTML('beforeend', '<h2 style="margin-top:16px">Employee phones</h2><div id="phones" class="muted">Loading…</div>');
+  showPhones(o);
+}
+
+async function showPhones(org) {
+  try {
+    const snap = await getDocs(collection(db, 'organizations', org.id, 'employeeDevices'));
+    const el = document.getElementById('phones');
+    if (!el || state.selected !== org.id) return;
+    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.status === 'approved');
+    el.innerHTML = `<p>${list.length} of ${esc(org.employeeDeviceLimit)} used</p>` + list.map((p) => `<div class="row" style="margin-bottom:6px"><span>${esc(p.deviceName)} · ${esc(p.platform)} · last seen ${dateText(p.lastSeenAt)}</span><button class="danger" data-phone="${esc(p.id)}">Remove</button></div>`).join('');
+    el.querySelectorAll('[data-phone]').forEach((b) => { b.onclick = () => revokePhone(org, b.dataset.phone); });
+  } catch (err) {
+    const el = document.getElementById('phones');
+    if (el) el.textContent = err.message;
+  }
+}
+
+async function revokePhone(org, id) {
+  if (!confirm('Remove this phone? It loses access at once.')) return;
+  const batch = writeBatch(db);
+  const log = doc(collection(db, 'platformLogs'));
+  batch.set(log, { actorUid: auth.currentUser.uid, actorEmail: auth.currentUser.email, at: serverTimestamp(), action: 'remove employee phone', target: org.id, details: `${org.companyName}: ${id}` });
+  batch.update(doc(db, 'organizations', org.id, 'employeeDevices', id), { status: 'revoked', revokedAt: serverTimestamp(), lastLogId: log.id });
+  batch.set(doc(db, 'organizations', org.id, 'counters', 'devices'), { approved: increment(-1), lastDeviceId: id }, { merge: true });
+  try { await batch.commit(); toast('Phone removed'); showPhones(org); } catch (err) { toast(err.message); }
 }
 
 function renderLogs() {

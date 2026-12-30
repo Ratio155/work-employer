@@ -1,7 +1,7 @@
 // Security tests for firestore.rules. Runs on a local emulator, never on your real data.
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, query, where, writeBatch, serverTimestamp, Timestamp, increment } from 'firebase/firestore';
 
 const env = await initializeTestEnvironment({
   projectId: 'demo-wt',
@@ -124,6 +124,76 @@ await test('your original workspace is protected from new companies', async () =
   await assertFails(getDocs(collection(bob, 'advances')));
   await assertFails(setDoc(doc(bob, 'admins/bob'), {}));
   await assertSucceeds(getDoc(doc(as('omar'), 'employees/o1')));
+});
+
+// ---------- employee phones ----------
+const phone = (uid) => env.authenticatedContext(uid, { firebase: { sign_in_provider: 'anonymous' } }).firestore();
+const code = (n) => `code-${n}`.padEnd(32, 'x');
+const later = () => ago(-1);
+const invite = (db, n, employeeId = 'e1', expiresAt = later()) =>
+  setDoc(doc(db, 'organizations/carol/invitations', code(n)), { employeeId, expiresAt, usedBy: null, createdAt: serverTimestamp() });
+function enroll(db, uid, n, changes = {}, count = true) {
+  const b = writeBatch(db);
+  b.update(doc(db, 'organizations/carol/invitations', code(n)), { usedBy: uid });
+  b.set(doc(db, 'organizations/carol/employeeDevices', uid), { organizationId: 'carol', employeeId: 'e1', userId: uid, deviceName: 'Phone', platform: 'android', status: 'approved', inviteCode: code(n), registeredAt: serverTimestamp(), lastSeenAt: serverTimestamp(), revokedAt: null, ...changes });
+  if (count) b.set(doc(db, 'organizations/carol/counters/devices'), { approved: increment(1), lastDeviceId: uid }, { merge: true });
+  return b.commit();
+}
+function revoke(db, uid) {
+  const b = writeBatch(db);
+  b.update(doc(db, 'organizations/carol/employeeDevices', uid), { status: 'revoked', revokedAt: serverTimestamp() });
+  b.set(doc(db, 'organizations/carol/counters/devices'), { approved: increment(-1), lastDeviceId: uid }, { merge: true });
+  return b.commit();
+}
+const carol = as('carol');
+await seed((db) => setDoc(doc(db, 'platform/settings'), { trialDays: 30, deviceLimit: 2, maintenance: false }));
+await register(carol, 'carol', { employeeDeviceLimit: 2 });
+await setDoc(doc(carol, 'organizations/carol/employees/e1'), { name: 'Sam' });
+await setDoc(doc(carol, 'organizations/carol/employees/e2'), { name: 'Mona' });
+await setDoc(doc(carol, 'organizations/carol/attendance/a1'), { employeeUid: 'e1' });
+await setDoc(doc(carol, 'organizations/carol/attendance/a2'), { employeeUid: 'e2' });
+await test('admin creates invitations, other companies cannot', async () => {
+  for (const n of [1, 2, 3, 4]) await assertSucceeds(invite(carol, n));
+  await assertSucceeds(invite(carol, 9, 'e1', ago(-0.00005)));
+  await assertFails(invite(bob, 5));
+  await assertFails(invite(carol, 6, 'e1', ago(-30)));
+});
+await test('a phone cannot join without being counted or for another employee', async () => {
+  await assertFails(enroll(phone('p1'), 'p1', 1, {}, false));
+  await assertFails(enroll(phone('p1'), 'p1', 1, { employeeId: 'e2' }));
+});
+await test('phone joins with an invitation', () => assertSucceeds(enroll(phone('p1'), 'p1', 1)));
+await test('an invitation works only once', () => assertFails(enroll(phone('p2'), 'p2', 1)));
+await test('an expired invitation is refused', async () => {
+  await new Promise((r) => setTimeout(r, 6000));
+  await assertFails(enroll(phone('p2'), 'p2', 9));
+});
+await test('second phone joins', () => assertSucceeds(enroll(phone('p2'), 'p2', 2)));
+await test('DEVICE LIMIT: third phone is refused', () => assertFails(enroll(phone('p3'), 'p3', 3)));
+await test('phone sees only its own employee and attendance', async () => {
+  const p = phone('p1');
+  await assertSucceeds(getDoc(doc(p, 'organizations/carol/employees/e1')));
+  await assertSucceeds(getDocs(query(collection(p, 'organizations/carol/attendance'), where('employeeUid', '==', 'e1'))));
+  await assertFails(getDoc(doc(p, 'organizations/carol/employees/e2')));
+  await assertFails(getDocs(collection(p, 'organizations/carol/attendance')));
+  await assertFails(getDocs(collection(p, 'organizations/carol/advances')));
+  await assertFails(setDoc(doc(p, 'organizations/carol/attendance/fake'), { employeeUid: 'e1' }));
+  await assertFails(getDoc(doc(p, 'organizations/alice/employees/e1')));
+  await assertFails(getDoc(doc(p, 'employees/o1')));
+});
+await test('nobody can lower the counter by hand', () => assertFails(setDoc(doc(carol, 'organizations/carol/counters/devices'), { approved: 0, lastDeviceId: 'p1' })));
+await test('REVOKE: removed phone loses access and frees a place', async () => {
+  await assertSucceeds(revoke(carol, 'p1'));
+  await assertFails(getDoc(doc(phone('p1'), 'organizations/carol/employees/e1')));
+  await assertFails(updateDoc(doc(phone('p1'), 'organizations/carol/employeeDevices/p1'), { status: 'approved' }));
+  await assertSucceeds(enroll(phone('p3'), 'p3', 3));
+});
+await test('owner removes a phone, with an audit record', async () => {
+  const b = writeBatch(boss);
+  b.set(doc(boss, 'platformLogs/r1'), { actorUid: 'boss', at: serverTimestamp(), action: 'revoke', target: 'carol' });
+  b.update(doc(boss, 'organizations/carol/employeeDevices/p2'), { status: 'revoked', revokedAt: serverTimestamp(), lastLogId: 'r1' });
+  b.set(doc(boss, 'organizations/carol/counters/devices'), { approved: increment(-1), lastDeviceId: 'p2' }, { merge: true });
+  await assertSucceeds(b.commit());
 });
 
 await env.cleanup();
