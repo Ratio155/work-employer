@@ -1,0 +1,23 @@
+name: Set platform owner
+on:
+  workflow_dispatch:
+    inputs:
+      uid:
+        description: 'Your User UID (shown on owner.html after you sign in)'
+        required: true
+permissions:
+  contents: read
+jobs:
+  set-owner:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install
+        working-directory: platform
+      - run: node set-owner.js
+        working-directory: platform
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          OWNER_UID: ${{ inputs.uid }}
