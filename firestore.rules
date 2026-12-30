@@ -177,6 +177,17 @@ service cloud.firestore {
         allow update: if isPhone(orgId) && phoneEmployee(orgId) == employeeId && punchStateOk()
           && request.time > resource.data.at + duration.value(60, 's');
       }
+      // Live position of a clocked-in employee: only their own phone writes it, only if the company turned it on
+      match /liveLocations/{employeeId} {
+        allow read: if companyOpen(orgId) || (isPhone(orgId) && phoneEmployee(orgId) == employeeId && companyActive(orgId));
+        allow create, update: if isPhone(orgId) && phoneEmployee(orgId) == employeeId && companyActive(orgId)
+          && get(/databases/$(database)/documents/organizations/$(orgId)/settings/company).data.get('liveTracking', false) == true
+          && request.resource.data.keys().hasOnly(['lat', 'lng', 'accuracy', 'at', 'deviceId'])
+          && request.resource.data.lat is number && request.resource.data.lng is number && request.resource.data.accuracy is number
+          && request.resource.data.deviceId == request.auth.uid
+          && request.resource.data.at == request.time;
+        allow delete: if companyOpen(orgId) || (isPhone(orgId) && phoneEmployee(orgId) == employeeId);
+      }
       match /locations/{locationId} {
         allow read: if companyOpen(orgId) || (isPhone(orgId) && companyActive(orgId));
         allow write: if companyOpen(orgId);

@@ -651,12 +651,23 @@
         jobTitle: 'Job Title / Department',
         hourlyRate: 'Rate (rate × hours ÷ 26)',
         adminPwTitle: 'Admin password',
+        mapWord: 'Map',
+        liveNow: 'Live',
+        liveOld: 'Last live position (page closed or no signal)',
+        lastPunchPlace: 'Place of last clock in/out',
+        noPlace: 'No location yet',
+        sharingNow: 'Your location is shared with your manager until you clock out.',
+        myLocationTitle: 'My location',
+        teamLocations: 'Employee locations',
+        employeeLocation: 'Location',
+        liveTrackingOn: 'Show live location of clocked-in employees',
+        liveTrackingHint: 'Works only while the employee keeps WorkTrack open on the phone. Tell your employees before you turn it on.',
         punchIn: 'Clock In',
         punchOut: 'Clock Out',
         checking: 'Checking…',
         punchedIn: 'Clocked in.',
         punchedOut: 'Clocked out.',
-        punchNotice: 'Your location is saved only at the moment you press the button.',
+        punchNotice: 'Your location is saved when you press the button. If your company turned on live location, it is also shared while you are clocked in and this page is open.',
         punchOnline: 'You need internet to clock in or out.',
         noSite: 'No work location is set for you. Ask your manager.',
         weakGps: 'The location is not accurate enough. Turn on precise location and try near a window.',
@@ -1042,12 +1053,23 @@
         jobTitle: 'المسمى الوظيفي / القسم',
         hourlyRate: 'السعر (السعر × الساعات ÷ ٢٦)',
         adminPwTitle: 'كلمة مرور المدير',
+        mapWord: 'الخريطة',
+        liveNow: 'مباشر',
+        liveOld: 'آخر موقع مباشر (الصفحة مغلقة أو لا توجد إشارة)',
+        lastPunchPlace: 'مكان آخر تسجيل حضور/انصراف',
+        noPlace: 'لا يوجد موقع بعد',
+        sharingNow: 'موقعك يُشارك مع مديرك حتى تسجل الانصراف.',
+        myLocationTitle: 'موقعي',
+        teamLocations: 'مواقع الموظفين',
+        employeeLocation: 'الموقع',
+        liveTrackingOn: 'إظهار الموقع المباشر للموظفين الحاضرين',
+        liveTrackingHint: 'يعمل فقط أثناء فتح WorkTrack على هاتف الموظف. أخبر موظفيك قبل تفعيله.',
         punchIn: 'تسجيل حضور',
         punchOut: 'تسجيل انصراف',
         checking: 'جارٍ التحقق…',
         punchedIn: 'تم تسجيل الحضور.',
         punchedOut: 'تم تسجيل الانصراف.',
-        punchNotice: 'يُحفظ موقعك فقط في لحظة الضغط على الزر.',
+        punchNotice: 'يُحفظ موقعك عند الضغط على الزر. وإذا فعّلت شركتك الموقع المباشر فسيُشارك أيضاً أثناء تسجيل حضورك وفتح هذه الصفحة.',
         punchOnline: 'تحتاج إلى الإنترنت لتسجيل الحضور أو الانصراف.',
         noSite: 'لا يوجد موقع عمل محدد لك. اسأل مديرك.',
         weakGps: 'الموقع غير دقيق بما يكفي. فعّل الموقع الدقيق وجرّب قرب نافذة.',
@@ -1463,7 +1485,7 @@
         soundEnabled: true, vibrationEnabled: true, showScanPhoto: true, autoLockMinutes: 3
       },
       settingsTab: 'company',
-      phones: [], applications: [], locations: [], punching: false, phoneMode: false, enrolling: false,
+      phones: [], applications: [], locations: [], live: [], myLocation: null, punching: false, phoneMode: false, enrolling: false,
       orgId: null, org: null, access: null, platform: {}, regDraft: {}, regBusy: false,
       currentEmployee: null,
       empFilter: { search: '', status: 'all' },
@@ -1950,6 +1972,8 @@
       state.phones = [];
       state.applications = [];
       state.locations = [];
+      state.live = [];
+      state.myLocation = null;
       state.punching = false;
       state.applyStatus = '';
       state.phoneMode = false;
@@ -2058,6 +2082,7 @@
       if (state.orgId) listen(publicCol('employeeDevices'), (snap) => { state.phones = rows(snap); render(); }, 'Phones');
       if (state.orgId) listen(publicCol('applications'), (snap) => { state.applications = rows(snap); render(); }, 'Applications');
       if (state.orgId) listen(publicCol('locations'), (snap) => { state.locations = rows(snap); render(); }, 'Locations');
+      if (state.orgId) listen(publicCol('liveLocations'), (snap) => { state.live = rows(snap); render(); }, 'Live locations');
     }
 
     /* ---------- employee phones ---------- */
@@ -2310,9 +2335,9 @@
       const x = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
       return 12742000 * Math.asin(Math.min(1, Math.sqrt(x)));
     }
-    const getPosition = () => new Promise((resolve, reject) => {
+    const getPosition = (maximumAge = 0) => new Promise((resolve, reject) => {
       if (!navigator.geolocation) { reject(new Error('gps')); return; }
-      navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+      navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 20000, maximumAge });
     });
     const allowedSites = (emp) => state.locations.filter((l) => l.active
       && (!emp.locationId || emp.locationId === l.id)
@@ -2392,6 +2417,108 @@
         </div>`;
     }
 
+    /* ---------- live location: only while clocked in, and only while the app is open ---------- */
+    let shareTimer = null;
+    let wasSharing = false;
+    function stopSharing() {
+      clearInterval(shareTimer);
+      shareTimer = null;
+    }
+    const shouldShare = () => Boolean(state.phoneMode && state.role === 'employee' && state.currentEmployee
+      && state.settings.liveTracking && getEmployeeStatus(state.currentEmployee.id).isIn);
+    async function shareLocation() {
+      if (!shouldShare() || document.hidden || !navigator.onLine) return;
+      const id = state.currentEmployee.id;
+      try {
+        // a fix from the last half minute is fine here, and is much faster
+        const { coords } = await getPosition(30000);
+        if (!shouldShare()) return;
+        const here = { lat: coords.latitude, lng: coords.longitude, accuracy: Math.round(coords.accuracy) };
+        await cloudSet(publicDoc('liveLocations', id), { ...here, at: serverTimestamp(), deviceId: auth.currentUser.uid });
+        const moved = !state.myLocation || metersBetween(state.myLocation, here) > 25;
+        state.myLocation = { ...here, at: new Date() };
+        if (moved) render();
+      } catch (err) {
+        console.warn('Location', err.message);
+      }
+    }
+    // Called after every screen update: starts or stops sharing to match the clock
+    function syncSharing() {
+      const on = shouldShare();
+      if (on && !shareTimer) {
+        wasSharing = true;
+        shareTimer = setInterval(shareLocation, 60000);
+        shareLocation();
+      }
+      if (!on && shareTimer) stopSharing();
+      if (!on && wasSharing && state.phoneMode && state.currentEmployee) {
+        wasSharing = false;
+        state.myLocation = null;
+        cloudDelete(publicDoc('liveLocations', state.currentEmployee.id)).catch(() => {});
+      }
+    }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) shareLocation(); });
+
+    const hasPlace = (x) => x && Number.isFinite(x.lat) && Number.isFinite(x.lng);
+    // Live position while clocked in, otherwise where the last clock in / out happened
+    function latestLocation(empId) {
+      const live = state.live.find((x) => x.id === empId);
+      if (hasPlace(live) && getEmployeeStatus(empId).isIn) return { ...live, live: true };
+      const log = state.attendance.find((l) => l.employeeUid === empId && hasPlace(l));
+      return log ? { lat: log.lat, lng: log.lng, at: log.timestamp, live: false } : null;
+    }
+    const mapFrame = (p) => `<iframe title="${escapeHtml(t('mapWord'))}" loading="lazy" referrerpolicy="no-referrer" class="w-full h-64 rounded-2xl border border-white/10" src="https://maps.google.com/maps?q=${Number(p.lat)},${Number(p.lng)}&z=17&output=embed"></iframe>`;
+    function placeText(p) {
+      const when = p.at ? `${localDay(p.at)} ${formatTime(p.at)}` : '';
+      const old = p.live && p.at && Date.now() - toDateObj(p.at).getTime() > 5 * 60000;
+      return `${t(p.live ? (old ? 'liveOld' : 'liveNow') : 'lastPunchPlace')} · ${when}`;
+    }
+    function renderPlacePanel(p, title) {
+      return `
+        <div class="panel space-y-2 no-print">
+          <h3 class="font-bold text-sm">${escapeHtml(title)}</h3>
+          ${p ? `<p class="text-xs text-slate-400">${escapeHtml(placeText(p))}</p>${mapFrame(p)}` : `<p class="text-xs text-slate-400">${escapeHtml(t('noPlace'))}</p>`}
+        </div>`;
+    }
+    function renderMyLocation() {
+      if (!state.phoneMode) return '';
+      const sharing = shouldShare();
+      const place = sharing && state.myLocation ? { ...state.myLocation, live: true } : latestLocation(state.currentEmployee.id);
+      return (sharing ? `<p class="rounded-2xl bg-amber-500/15 px-4 py-2.5 text-xs font-bold text-amber-300">📍 ${escapeHtml(t('sharingNow'))}</p>` : '')
+        + renderPlacePanel(place, t('myLocationTitle'));
+    }
+    function renderTeamLocations() {
+      if (!state.orgId) return '';
+      const team = state.employees.filter((e) => e.active !== false);
+      if (!team.length) return '';
+      return `
+        <div class="glass rounded-3xl p-4 space-y-2">
+          <h3 class="font-bold text-sm">${escapeHtml(t('teamLocations'))}</h3>
+          ${team.map((e) => {
+            const p = latestLocation(e.id);
+            return `<div class="flex items-center justify-between gap-3 text-xs">
+              <span class="min-w-0"><b>${escapeHtml(e.name)}</b> · ${escapeHtml(t(getEmployeeStatus(e.id).isIn ? 'clockedIn' : 'clockedOut'))} · <span class="text-slate-400">${escapeHtml(p ? placeText(p) : t('noPlace'))}</span></span>
+              ${p ? `<button type="button" data-map="${escapeHtml(e.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-300 font-bold shrink-0">📍 ${escapeHtml(t('mapWord'))}</button>` : ''}
+            </div>`;
+          }).join('')}
+        </div>`;
+    }
+    function openMap(empId) {
+      const emp = state.employees.find((e) => e.id === empId);
+      const p = emp && latestLocation(empId);
+      if (!p) return;
+      const root = document.getElementById('modal-root');
+      root.innerHTML = `
+        <div class="fixed inset-0 bg-slate-950/75 flex items-center justify-center p-4">
+          <div class="glass-strong rounded-3xl max-w-2xl w-full p-5 space-y-3">
+            <div class="flex items-center justify-between gap-3"><h3 class="font-bold">${escapeHtml(emp.name)}</h3><button type="button" id="map-close" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('close'))}</button></div>
+            <p class="text-xs text-slate-400">${escapeHtml(placeText(p))}</p>
+            ${mapFrame(p)}
+          </div>
+        </div>`;
+      root.querySelector('#map-close').onclick = () => { root.innerHTML = ''; };
+    }
+
     /* ---------- work locations (company admin) ---------- */
     function renderLocationsCard() {
       if (!state.orgId) return '';
@@ -2423,6 +2550,8 @@
             <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-500 text-white text-xs font-bold">${escapeHtml(t('addWord'))}</button>
           </form>
           ${tick('need-biometric', 'needBiometric', state.settings.requireBiometric)}
+          ${tick('live-tracking', 'liveTrackingOn', state.settings.liveTracking)}
+          <p class="text-[11px] text-slate-400">${escapeHtml(t('liveTrackingHint'))}</p>
         </div>`;
     }
     function bindLocations() {
@@ -2454,6 +2583,7 @@
       });
       document.querySelectorAll('[data-loc-del]').forEach((b) => { b.onclick = () => deleteDoc(publicDoc('locations', b.dataset.locDel)).catch(failed); });
       document.getElementById('need-biometric').onchange = (e) => saveGroups({ requireBiometric: e.target.checked });
+      document.getElementById('live-tracking').onchange = (e) => saveGroups({ liveTracking: e.target.checked });
     }
 
     async function enrollPhone(deviceName, keepIdentity = false) {
@@ -2501,7 +2631,7 @@
     function subscribePhone(user) {
       let orgId = null;
       try { orgId = localStorage.getItem(PHONE_KEY); } catch {}
-      const off = () => { stopData(); state.employees = []; state.attendance = []; state.currentEmployee = null; state.role = 'phoneOff'; render(); };
+      const off = () => { stopSharing(); stopData(); state.employees = []; state.attendance = []; state.currentEmployee = null; state.role = 'phoneOff'; render(); };
       let dataUnsubs = [];
       const stopData = () => { dataUnsubs.forEach((fn) => { try { fn(); } catch {} }); dataUnsubs = []; };
       if (!orgId) { off(); return; }
@@ -2510,6 +2640,7 @@
       let employeeId = null;
       let seen = false;
       state.unsubs.push(stopData);
+      state.unsubs.push(stopSharing);
       state.unsubs.push(onSnapshot(publicDoc('employeeDevices', user.uid), (snap) => {
         const device = snap.data();
         if (!device || device.status !== 'approved') { employeeId = null; off(); return; }
@@ -4019,6 +4150,7 @@
           </div>
 
           ${renderApplicationsCard()}
+          ${renderTeamLocations()}
           ${renderPhonesCard()}
 
           ${filtered.length === 0 ? `
@@ -4118,6 +4250,8 @@
             ${card(t('advances'), `${sumAmount(advances).toFixed(2)} ${cur}`)}
             <div class="yellow-card"><div class="text-xs font-semibold">${escapeHtml(t('netSalary'))}</div><div class="text-xl font-bold mt-1">${money(net)}</div></div>
           </div>
+
+          ${state.orgId ? renderPlacePanel(latestLocation(emp.id), t('employeeLocation')) : ''}
 
           <section class="panel space-y-3">
             <h3 class="font-semibold">${escapeHtml(t('salaryAdvance'))} <span class="text-xs text-emerald-300">${advances.length}</span></h3>
@@ -5099,6 +5233,7 @@
 
           <main class="flex-1 p-4 sm:p-6 max-w-5xl w-full mx-auto space-y-6">
             ${renderPunchCard()}
+            ${renderMyLocation()}
             <!-- Instruction Banner -->
             <div class="glass rounded-2xl p-4 border-emerald-400/30 bg-emerald-950/30 flex items-center gap-3 text-xs sm:text-sm text-emerald-100 no-print">
               <span class="text-emerald-300 shrink-0">${ICONS.lock}</span>
@@ -5285,6 +5420,8 @@
       bindApplications();
       bindGroups();
       bindLocations();
+      document.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => openMap(b.dataset.map); });
+      syncSharing();
       const joinForm = document.getElementById('join-form');
       if (joinForm) joinForm.onsubmit = (e) => { e.preventDefault(); enrollPhone(String(new FormData(joinForm).get('deviceName') || '').trim()); };
       const joinCancel = document.getElementById('join-cancel');
