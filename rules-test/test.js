@@ -196,6 +196,33 @@ await test('owner removes a phone, with an audit record', async () => {
   await assertSucceeds(b.commit());
 });
 
+// ---------- employee registration ----------
+const key = 'k'.repeat(32);
+const request = (db, uid, changes = {}) => setDoc(doc(db, 'organizations/carol/applications', uid), { name: 'New Person', phone: '0100000000', email: '', jobTitle: '', key, status: 'pending', createdAt: serverTimestamp(), ...changes });
+await test('applying needs an open link made by the company', async () => {
+  await assertFails(request(phone('n1'), 'n1'));
+  await assertFails(setDoc(doc(bob, 'organizations/carol/joinKeys', key), { createdAt: serverTimestamp() }));
+  await assertSucceeds(setDoc(doc(carol, 'organizations/carol/joinKeys', key), { createdAt: serverTimestamp() }));
+});
+await test('an applicant cannot approve himself or set a salary', async () => {
+  await assertFails(request(phone('n1'), 'n1', { status: 'approved' }));
+  await assertFails(request(phone('n1'), 'n1', { hourlyRate: 500 }));
+  await assertSucceeds(request(phone('n1'), 'n1'));
+  await assertFails(updateDoc(doc(phone('n1'), 'organizations/carol/applications/n1'), { status: 'approved' }));
+});
+await test('a pending applicant sees only their own request', async () => {
+  await assertSucceeds(getDoc(doc(phone('n1'), 'organizations/carol/applications/n1')));
+  await assertFails(getDoc(doc(phone('n2'), 'organizations/carol/applications/n1')));
+  await assertFails(getDocs(collection(phone('n1'), 'organizations/carol/applications')));
+  await assertFails(getDoc(doc(phone('n1'), 'organizations/carol/employees/e1')));
+  await assertFails(getDocs(collection(bob, 'organizations/carol/applications')));
+});
+await test('admin approves', () => assertSucceeds(updateDoc(doc(carol, 'organizations/carol/applications/n1'), { status: 'approved', employeeId: 'e2', decidedAt: serverTimestamp() })));
+await test('a closed link accepts no more requests', async () => {
+  await deleteDoc(doc(carol, 'organizations/carol/joinKeys', key));
+  await assertFails(request(phone('n2'), 'n2'));
+});
+
 await env.cleanup();
 console.log(failed ? `${failed} test(s) FAILED` : 'All security tests passed');
 process.exit(failed ? 1 : 0);

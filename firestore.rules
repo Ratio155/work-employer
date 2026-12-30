@@ -208,6 +208,26 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Employee self-registration: a link key made by the admin, then a request the admin approves
+      match /joinKeys/{key} {
+        allow read, delete: if companyOpen(orgId);
+        allow create: if companyOpen(orgId) && key.size() >= 20 && request.resource.data.keys().hasOnly(['createdAt']);
+      }
+      match /applications/{applicantId} {
+        allow get: if signedIn() && (request.auth.uid == applicantId || companyOpen(orgId));
+        allow list, delete: if companyOpen(orgId);
+        allow create: if signedIn() && request.auth.uid == applicantId && companyActive(orgId)
+          && request.resource.data.keys().hasOnly(['name', 'phone', 'email', 'jobTitle', 'key', 'status', 'createdAt'])
+          && text(request.resource.data, 'name', 2, 120) && text(request.resource.data, 'phone', 5, 40)
+          && text(request.resource.data, 'email', 0, 160) && text(request.resource.data, 'jobTitle', 0, 80)
+          && exists(/databases/$(database)/documents/organizations/$(orgId)/joinKeys/$(request.resource.data.key))
+          && request.resource.data.status == 'pending'
+          && request.resource.data.createdAt == request.time;
+        allow update: if companyOpen(orgId) && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'employeeId', 'inviteCode', 'decidedAt'])
+          && request.resource.data.status in ['approved', 'rejected'];
+      }
+
       // Number of connected phones. It can only move together with a phone being added or removed.
       match /counters/devices {
         allow get: if isCompanyAdmin(orgId) || isOwner();

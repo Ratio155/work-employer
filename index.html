@@ -651,6 +651,31 @@
         jobTitle: 'Job Title / Department',
         hourlyRate: 'Rate (rate × hours ÷ 26)',
         adminPwTitle: 'Admin password',
+        department: 'Department',
+        departments: 'Departments',
+        shiftWord: 'Shift',
+        shiftsTitle: 'Work shifts',
+        shiftEnd: 'Shift end',
+        addWord: 'Add',
+        shiftsHint: 'An employee with a shift is marked late from that shift\'s start time. Salary is calculated the same way as before.',
+        applications: 'Registration requests',
+        applyLink: 'Employee registration link',
+        applyOff: 'Close the link',
+        applyLinkHelp: 'New employees scan this with their phone and fill in the form. You approve each one. Close the link when you finish.',
+        approve: 'Approve',
+        reject: 'Reject',
+        rejectMsg: 'Reject this request?',
+        duplicate: 'possible duplicate',
+        approved: 'Employee added. Their phone connects by itself.',
+        approvedNoPhone: 'Employee added, but the phone limit is reached, so their phone was not connected.',
+        applyTitle: 'Employee registration',
+        applyConsent: 'My details may be used for attendance and payroll, as described in the',
+        applySend: 'Send to my manager',
+        applyPending: 'Sent. Keep this page. When your manager approves, this phone connects by itself.',
+        applyRejected: 'Your request was not approved. Ask your manager.',
+        applyApproved: 'You are approved. Ask your manager to connect your phone.',
+        applyRefused: 'This registration link is closed. Ask your manager for a new one.',
+        applyFailed: 'Could not send. Check the internet and try again.',
         phoneConnected: 'This phone is connected.',
         inviteBad: 'This invitation was already used or has expired. Ask your manager for a new one.',
         phoneRefused: 'The phone was not added. The company may have reached its phone limit. Ask your manager.',
@@ -988,6 +1013,31 @@
         jobTitle: 'المسمى الوظيفي / القسم',
         hourlyRate: 'السعر (السعر × الساعات ÷ ٢٦)',
         adminPwTitle: 'كلمة مرور المدير',
+        department: 'القسم',
+        departments: 'الأقسام',
+        shiftWord: 'الوردية',
+        shiftsTitle: 'ورديات العمل',
+        shiftEnd: 'نهاية الوردية',
+        addWord: 'إضافة',
+        shiftsHint: 'الموظف الذي له وردية يُسجل متأخراً حسب بداية ورديته. حساب الراتب كما هو دون تغيير.',
+        applications: 'طلبات التسجيل',
+        applyLink: 'رابط تسجيل الموظفين',
+        applyOff: 'إغلاق الرابط',
+        applyLinkHelp: 'يمسح الموظف الجديد هذا الرمز بهاتفه ويملأ النموذج، ثم توافق على كل طلب. أغلق الرابط عند الانتهاء.',
+        approve: 'موافقة',
+        reject: 'رفض',
+        rejectMsg: 'رفض هذا الطلب؟',
+        duplicate: 'قد يكون مكرراً',
+        approved: 'تمت إضافة الموظف وسيتصل هاتفه تلقائياً.',
+        approvedNoPhone: 'تمت إضافة الموظف، لكن وصلت للحد الأقصى للهواتف فلم يتم ربط هاتفه.',
+        applyTitle: 'تسجيل موظف',
+        applyConsent: 'أوافق على استخدام بياناتي للحضور والرواتب كما هو موضح في',
+        applySend: 'إرسال إلى المدير',
+        applyPending: 'تم الإرسال. اترك هذه الصفحة. عند موافقة المدير سيتصل الهاتف تلقائياً.',
+        applyRejected: 'لم تتم الموافقة على طلبك. اسأل مديرك.',
+        applyApproved: 'تمت الموافقة. اطلب من مديرك ربط هاتفك.',
+        applyRefused: 'رابط التسجيل مغلق. اطلب رابطاً جديداً من مديرك.',
+        applyFailed: 'تعذر الإرسال. تحقق من الإنترنت وحاول مرة أخرى.',
         regStart: 'سجّل شركتك — تجربة مجانية',
         regTitle: 'تسجيل شركتك',
         regSubtitle: 'تحصل شركتك على مساحة خاصة بها مع فترة تجريبية مجانية.',
@@ -1355,7 +1405,7 @@
         soundEnabled: true, vibrationEnabled: true, showScanPhoto: true, autoLockMinutes: 3
       },
       settingsTab: 'company',
-      phones: [], phoneMode: false, enrolling: false,
+      phones: [], applications: [], phoneMode: false, enrolling: false,
       orgId: null, org: null, access: null, platform: {}, regDraft: {}, regBusy: false,
       currentEmployee: null,
       empFilter: { search: '', status: 'all' },
@@ -1373,6 +1423,59 @@
     const applyPrefs = () => { document.documentElement.style.fontSize = { small: '14.5px', medium: '', large: '17.5px' }[prefs.textSize] || ''; };
     applyPrefs();
 
+    const shiftOf = (emp) => (state.settings.shifts || []).find((x) => x.id === emp?.shiftId);
+    const groupLine = (emp) => [emp.department, shiftOf(emp)?.name].filter(Boolean).join(' · ');
+    function selectField(name, label, value, options) {
+      return `<div>
+        <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t(label))}</label>
+        <select name="${name}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm">
+          <option value="">—</option>
+          ${options.map(([id, text]) => `<option value="${escapeHtml(id)}" ${value === id ? 'selected' : ''}>${escapeHtml(text)}</option>`).join('')}
+        </select>
+      </div>`;
+    }
+    const groupFields = (emp) => selectField('department', 'department', emp?.department, (state.settings.departments || []).map((d) => [d, d]))
+      + selectField('shiftId', 'shiftWord', emp?.shiftId, (state.settings.shifts || []).map((x) => [x.id, `${x.name} (${x.start}–${x.end})`]));
+
+    function renderGroupsCard() {
+      const departments = state.settings.departments || [];
+      const shifts = state.settings.shifts || [];
+      const row = (text, kind, id) => `<div class="flex items-center justify-between gap-3 text-xs"><span>${escapeHtml(text)}</span><button type="button" data-del-${kind}="${escapeHtml(id)}" class="px-3 py-1 rounded-lg bg-rose-500/15 text-rose-300 font-semibold">${escapeHtml(t('removePhone'))}</button></div>`;
+      const input = (name, type, label, max) => `<input name="${name}" type="${type}" required ${max ? `maxlength="${max}"` : ''} aria-label="${escapeHtml(t(label))}" placeholder="${escapeHtml(t(label))}" class="glass-input rounded-xl px-3 py-2 text-xs min-w-0" />`;
+      const add = `<button type="submit" class="px-4 py-2 rounded-xl bg-emerald-500 text-white text-xs font-bold">${escapeHtml(t('addWord'))}</button>`;
+      return `
+        <div class="panel space-y-3">
+          <h3 class="font-extrabold text-sm">${escapeHtml(t('departments'))}</h3>
+          ${departments.map((d) => row(d, 'dep', d)).join('')}
+          <form id="dep-form" class="flex flex-wrap gap-2">${input('name', 'text', 'department', 40)}${add}</form>
+          <h3 class="font-extrabold text-sm pt-2">${escapeHtml(t('shiftsTitle'))}</h3>
+          ${shifts.map((x) => row(`${x.name} · ${x.start}–${x.end}`, 'shift', x.id)).join('')}
+          <form id="shift-form" class="flex flex-wrap gap-2 items-center">${input('name', 'text', 'shiftWord', 40)}${input('start', 'time', 'shiftStart')}${input('end', 'time', 'shiftEnd')}${add}</form>
+          <p class="text-[11px] text-slate-400">${escapeHtml(t('shiftsHint'))}</p>
+        </div>`;
+    }
+    const saveGroups = (data) => setDoc(publicDoc('settings', 'company'), { ...data, updatedAt: serverTimestamp() }, { merge: true }).catch((err) => showToast(err.message, 'error'));
+    function bindGroups() {
+      const dep = document.getElementById('dep-form');
+      if (dep) dep.onsubmit = (e) => {
+        e.preventDefault();
+        const name = String(new FormData(dep).get('name') || '').trim();
+        const list = state.settings.departments || [];
+        document.activeElement?.blur();
+        if (name && !list.includes(name)) saveGroups({ departments: [...list, name] });
+      };
+      const shift = document.getElementById('shift-form');
+      if (shift) shift.onsubmit = (e) => {
+        e.preventDefault();
+        const fd = new FormData(shift);
+        const item = { id: `s${Date.now().toString(36)}`, name: String(fd.get('name') || '').trim(), start: fd.get('start'), end: fd.get('end') };
+        document.activeElement?.blur();
+        if (item.name) saveGroups({ shifts: [...(state.settings.shifts || []), item] });
+      };
+      document.querySelectorAll('[data-del-dep]').forEach((b) => { b.onclick = () => saveGroups({ departments: (state.settings.departments || []).filter((d) => d !== b.dataset.delDep) }); });
+      document.querySelectorAll('[data-del-shift]').forEach((b) => { b.onclick = () => saveGroups({ shifts: (state.settings.shifts || []).filter((x) => x.id !== b.dataset.delShift) }); });
+    }
+
     // Attendance rules: late = first clock-in of a working day after shift start + grace
     const isWorkingDay = (date) => (state.settings.workingDays || []).includes(date.getDay());
     function isLate(empId, date) {
@@ -1381,7 +1484,7 @@
       const ins = state.attendance.filter((l) => l.employeeUid === empId && l.type === 'in' && localDay(l.timestamp) === day).map((l) => toDateObj(l.timestamp));
       if (!ins.length) return false;
       const first = new Date(Math.min(...ins));
-      const [h, m] = String(state.settings.shiftStart || '09:00').split(':').map(Number);
+      const [h, m] = String(shiftOf(state.employees.find((e) => e.id === empId))?.start || state.settings.shiftStart || '09:00').split(':').map(Number);
       return first.getHours() * 60 + first.getMinutes() > h * 60 + m + (Number(state.settings.graceMinutes) || 0);
     }
 
@@ -1786,6 +1889,8 @@
     function resetWorkspace() {
       state.orgId = null;
       state.phones = [];
+      state.applications = [];
+      state.applyStatus = '';
       state.phoneMode = false;
       state.org = null;
       state.access = null;
@@ -1825,11 +1930,14 @@
       state.role = 'loading';
       render();
       if (user.isAnonymous) {
-        if (joinToken()) { state.role = 'join'; render(); return; }
+        if (joinToken() && !stored(APPLY_ORG)) { state.role = 'join'; render(); return; }
+        if (applyToken()) { state.role = 'apply'; render(); return; }
+        if (!stored(PHONE_KEY) && stored(APPLY_ORG)) { subscribeApplication(user, stored(APPLY_ORG)); return; }
         subscribePhone(user);
         return;
       }
       if (joinToken()) { state.role = 'join'; render(); return; }
+      if (applyToken()) { state.role = 'apply'; render(); return; }
       const found = await findWorkspace(user);
       if (run !== workspaceRun || state.user !== user) return;
       if (found === 'company') { subscribeCompany(); return; }
@@ -1887,6 +1995,7 @@
       listen(publicCol('attendance'), (snap) => { state.attendance = rows(snap).sort(newestFirst); render(); }, 'Attendance');
       listen(publicCol('advances'), (snap) => { state.advances = rows(snap); render(); }, 'Advances');
       if (state.orgId) listen(publicCol('employeeDevices'), (snap) => { state.phones = rows(snap); render(); }, 'Phones');
+      if (state.orgId) listen(publicCol('applications'), (snap) => { state.applications = rows(snap); render(); }, 'Applications');
     }
 
     /* ---------- employee phones ---------- */
@@ -1903,7 +2012,237 @@
     const clearJoin = () => { try { sessionStorage.removeItem(JOIN_KEY); } catch {} };
     const devicePlatform = () => /android/i.test(navigator.userAgent) ? 'android' : /iphone|ipad|ipod/i.test(navigator.userAgent) ? 'ios' : 'computer';
 
-    async function enrollPhone(deviceName) {
+    const APPLY_LINK = 'wt-apply-link';
+    const APPLY_ORG = 'wt-apply-org';
+    try {
+      const key = new URLSearchParams(location.search).get('apply');
+      if (key && /^[A-Za-z0-9]+\.[A-Za-z0-9]{20,}$/.test(key)) {
+        sessionStorage.setItem(APPLY_LINK, key);
+        history.replaceState(null, '', location.pathname);
+      }
+    } catch {}
+    const applyToken = () => { try { return sessionStorage.getItem(APPLY_LINK); } catch { return null; } };
+    const clearApply = () => { try { sessionStorage.removeItem(APPLY_LINK); } catch {} };
+    const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+    const randomCode = () => Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+    async function submitApplication(form) {
+      const [orgId, key] = String(applyToken() || '').split('.');
+      if (!key || state.enrolling) return;
+      const fd = new FormData(form);
+      const get = (name) => String(fd.get(name) || '').trim();
+      const data = { name: get('name'), phone: get('phone'), email: get('email').toLowerCase(), jobTitle: get('jobTitle') };
+      if (data.name.length < 2 || data.phone.length < 5) { showToast(t('regIncomplete'), 'error'); return; }
+      state.enrolling = true;
+      form.querySelector('button[type=submit]').disabled = true;
+      try {
+        if (auth.currentUser?.isAnonymous) await signOut(auth);
+        const { user } = await signInAnonymously(auth);
+        await cloudSet(doc(db, 'organizations', orgId, 'applications', user.uid), { ...data, key, status: 'pending', createdAt: serverTimestamp() });
+        try { localStorage.setItem(APPLY_ORG, orgId); localStorage.removeItem(PHONE_KEY); } catch {}
+        clearApply();
+        state.enrolling = false;
+        state.user = user;
+        subscribeData();
+      } catch (err) {
+        console.error('Application', err);
+        state.enrolling = false;
+        state.user = auth.currentUser;
+        form.querySelector('button[type=submit]').disabled = false;
+        showToast(t(err.code === 'permission-denied' ? 'applyRefused' : ['auth/admin-restricted-operation', 'auth/operation-not-allowed'].includes(err.code) ? 'phoneDisabled' : 'applyFailed'), 'error');
+      }
+    }
+
+    // The applicant's phone waits here; when approved it connects by itself
+    function subscribeApplication(user, orgId) {
+      let connecting = false;
+      const show = (status) => { state.applyStatus = status; state.role = 'applyStatus'; render(); };
+      state.unsubs.push(onSnapshot(doc(db, 'organizations', orgId, 'applications', user.uid), (snap) => {
+        const a = snap.data();
+        if (!a) { show('rejected'); return; }
+        if (a.status === 'approved' && a.inviteCode) {
+          if (connecting) return;
+          connecting = true;
+          try { sessionStorage.setItem(JOIN_KEY, `${orgId}.${a.inviteCode}`); } catch {}
+          show('connecting');
+          enrollPhone(`${a.name} phone`, true);
+          return;
+        }
+        show(a.status);
+      }, () => show('closed')));
+    }
+
+    function renderApplyView() {
+      const signedIn = state.user && !state.user.isAnonymous;
+      const field = (name, label, type, required, max) => `<div>
+        <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t(label))}${required ? ' *' : ''}</label>
+        <input name="${name}" type="${type}" ${required ? 'required' : ''} maxlength="${max}" ${type === 'text' ? '' : 'dir="ltr"'} class="glass-input w-full rounded-xl px-4 py-2.5 text-sm" />
+      </div>`;
+      return `
+        <div class="min-h-screen flex items-center justify-center p-4">
+          <div class="glass-strong rounded-[2rem] max-w-md w-full p-7 space-y-4">
+            <h2 class="text-xl font-extrabold text-white text-center">${escapeHtml(t('applyTitle'))}</h2>
+            ${signedIn ? `<p class="text-sm text-slate-300 text-center">${escapeHtml(t('joinSignedIn'))}</p>` : `
+              <form id="apply-form" class="space-y-3">
+                ${field('name', 'fullName', 'text', true, 120)}
+                ${field('phone', 'phone', 'tel', true, 40)}
+                ${field('email', 'email', 'email', false, 160)}
+                ${field('jobTitle', 'jobTitle', 'text', false, 80)}
+                <label class="flex items-start gap-2 text-xs text-slate-300"><input type="checkbox" required class="mt-0.5" /><span>${escapeHtml(t('applyConsent'))} <a href="terms.html" target="_blank" class="text-emerald-300 underline">${escapeHtml(t('regTermsLink'))}</a></span></label>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-500 text-white font-bold text-sm">${escapeHtml(t('applySend'))}</button>
+              </form>`}
+            <div class="flex justify-center gap-3">
+              <button id="lang-btn" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('langToggle'))}</button>
+              <button id="apply-cancel" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('cancel'))}</button>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderApplyStatusView() {
+      const key = { pending: 'applyPending', rejected: 'applyRejected', approved: 'applyApproved', connecting: 'connecting', closed: 'phoneOffHelp' }[state.applyStatus] || 'applyPending';
+      return `
+        <div class="min-h-screen flex items-center justify-center p-4">
+          <div class="glass-strong rounded-[2rem] max-w-md w-full p-7 space-y-4 text-center">
+            <h2 class="text-xl font-extrabold text-amber-300">${escapeHtml(t('applyTitle'))}</h2>
+            <p class="text-sm text-slate-300 leading-relaxed">${escapeHtml(t(key))}</p>
+            <button id="lang-btn" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('langToggle'))}</button>
+          </div>
+        </div>`;
+    }
+
+    function renderApplicationsCard() {
+      if (!state.orgId) return '';
+      const pending = state.applications.filter((a) => a.status === 'pending');
+      const same = (a, b) => (a.phone && a.phone === b.phone) || (a.email && a.email === b.email);
+      return `
+        <div class="glass rounded-3xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-bold text-sm">${escapeHtml(t('applications'))} (${pending.length})</h3>
+            <div class="flex gap-2">
+              <button id="apply-link-btn" class="px-3 py-1.5 rounded-lg bg-emerald-500 text-white text-xs font-bold">${escapeHtml(t('applyLink'))}</button>
+              ${state.settings.applyKey ? `<button id="apply-off-btn" class="px-3 py-1.5 rounded-lg bg-white/10 text-xs font-semibold">${escapeHtml(t('applyOff'))}</button>` : ''}
+            </div>
+          </div>
+          ${pending.map((a) => `
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="min-w-0"><b>${escapeHtml(a.name)}</b> · <span dir="ltr">${escapeHtml(a.phone)}</span>${a.email ? ` · ${escapeHtml(a.email)}` : ''}${a.jobTitle ? ` · ${escapeHtml(a.jobTitle)}` : ''}
+                ${state.employees.some((e) => same(a, e)) || pending.some((b) => b.id !== a.id && same(a, b)) ? `<b class="text-rose-300"> · ${escapeHtml(t('duplicate'))}</b>` : ''}</span>
+              <span class="flex gap-2">
+                <button data-approve="${escapeHtml(a.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-300 font-bold">${escapeHtml(t('approve'))}</button>
+                <button data-reject="${escapeHtml(a.id)}" class="px-3 py-1.5 rounded-lg bg-rose-500/15 text-rose-300 font-semibold">${escapeHtml(t('reject'))}</button>
+              </span>
+            </div>`).join('')}
+        </div>`;
+    }
+
+    function showLinkBox(title, help, link) {
+      const box = document.createElement('div');
+      box.id = 'invite-box';
+      box.className = 'fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60';
+      box.innerHTML = `
+        <div class="glass-strong rounded-3xl max-w-sm w-full p-6 space-y-3 text-center">
+          <h3 class="text-lg font-bold text-white">${escapeHtml(title)}</h3>
+          <p class="text-xs text-slate-300">${escapeHtml(help)}</p>
+          <div class="flex justify-center"><div id="invite-qr" class="qr-white-box"></div></div>
+          <input readonly dir="ltr" value="${escapeHtml(link)}" class="glass-input w-full rounded-xl px-3 py-2 text-[11px]" />
+          <div class="flex justify-center gap-2">
+            <button data-act="copy" class="px-4 py-2 rounded-xl bg-emerald-500 text-white text-xs font-bold">${escapeHtml(t('copyLink'))}</button>
+            <button data-act="close" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('close'))}</button>
+          </div>
+        </div>`;
+      document.body.appendChild(box);
+      if (typeof QRCode !== 'undefined') new QRCode(box.querySelector('#invite-qr'), { text: link, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M });
+      box.onclick = (e) => {
+        const act = e.target.dataset?.act;
+        if (act === 'copy') navigator.clipboard?.writeText(link).then(() => showToast(t('copied'), 'success'), () => box.querySelector('input').select());
+        if (act === 'close' || e.target === box) box.remove();
+      };
+    }
+
+    async function showApplyLink() {
+      let key = state.settings.applyKey;
+      if (!key) {
+        key = randomCode();
+        const batch = writeBatch(db);
+        batch.set(publicDoc('joinKeys', key), { createdAt: serverTimestamp() });
+        batch.set(publicDoc('settings', 'company'), { applyKey: key }, { merge: true });
+        try { await batch.commit(); } catch (err) { showToast(err.message, 'error'); return; }
+        state.settings.applyKey = key;
+      }
+      showLinkBox(t('applyLink'), t('applyLinkHelp'), `${location.origin}${location.pathname}?apply=${state.orgId}.${key}`);
+    }
+
+    async function closeApplyLink() {
+      const key = state.settings.applyKey;
+      const batch = writeBatch(db);
+      batch.delete(publicDoc('joinKeys', key));
+      batch.set(publicDoc('settings', 'company'), { applyKey: '' }, { merge: true });
+      try { await batch.commit(); state.settings.applyKey = ''; render(); } catch (err) { showToast(err.message, 'error'); }
+    }
+
+    function openApproveModal(id) {
+      const a = state.applications.find((x) => x.id === id);
+      if (!a) return;
+      const root = document.getElementById('modal-root');
+      root.innerHTML = `
+        <div class="fixed inset-0 bg-slate-950/75 flex items-center justify-center p-4">
+          <form id="approve-form" class="glass-strong rounded-3xl max-w-md w-full p-6 space-y-3">
+            <h3 class="text-lg font-bold">${escapeHtml(t('approve'))} · ${escapeHtml(a.name)}</h3>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('hourlyRate'))} (${escapeHtml(state.settings.currency)})</label>
+              <input name="hourlyRate" type="number" min="0" step="0.5" required class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
+            </div>
+            ${groupFields({})}
+            <div class="flex justify-end gap-2">
+              <button type="button" id="approve-cancel" class="px-4 py-2 rounded-xl bg-white/10 text-sm">${escapeHtml(t('cancel'))}</button>
+              <button type="submit" class="px-5 py-2 rounded-xl bg-emerald-500 text-white text-sm font-semibold">${escapeHtml(t('approve'))}</button>
+            </div>
+          </form>
+        </div>`;
+      root.querySelector('#approve-cancel').onclick = () => { root.innerHTML = ''; };
+      const form = root.querySelector('#approve-form');
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        root.innerHTML = '';
+        const room = approvedPhones().length < (state.org?.employeeDeviceLimit ?? 0);
+        const ref = doc(publicCol('employees'));
+        try {
+          await cloudSet(ref, {
+            name: a.name, email: a.email || '', phone: a.phone, jobTitle: a.jobTitle || '',
+            department: String(fd.get('department') || ''), shiftId: String(fd.get('shiftId') || ''),
+            hourlyRate: Number(fd.get('hourlyRate')) || 0, maxAdvance: null, active: true, photoDataUrl: '',
+            qrToken: generateQrToken(), createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: state.user?.uid || ''
+          });
+          const batch = writeBatch(db);
+          const decision = { status: 'approved', employeeId: ref.id, decidedAt: serverTimestamp() };
+          if (room) {
+            decision.inviteCode = randomCode();
+            batch.set(publicDoc('invitations', decision.inviteCode), { employeeId: ref.id, expiresAt: new Date(Date.now() + 6 * 86400000), usedBy: null, createdAt: serverTimestamp() });
+          }
+          batch.update(publicDoc('applications', a.id), decision);
+          await batch.commit();
+          showToast(t(room ? 'approved' : 'approvedNoPhone'), room ? 'success' : 'warning');
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      };
+    }
+
+    function bindApplications() {
+      const link = document.getElementById('apply-link-btn');
+      if (link) link.onclick = showApplyLink;
+      const off = document.getElementById('apply-off-btn');
+      if (off) off.onclick = closeApplyLink;
+      document.querySelectorAll('[data-approve]').forEach((b) => { b.onclick = () => openApproveModal(b.dataset.approve); });
+      document.querySelectorAll('[data-reject]').forEach((b) => {
+        b.onclick = () => showConfirmModal({ title: t('reject'), message: t('rejectMsg'), confirmText: t('reject'), danger: true,
+          onConfirm: () => cloudUpdate(publicDoc('applications', b.dataset.reject), { status: 'rejected', decidedAt: serverTimestamp() }).catch((err) => showToast(err.message, 'error')) });
+      });
+    }
+
+    async function enrollPhone(deviceName, keepIdentity = false) {
       const [orgId, code] = String(joinToken() || '').split('.');
       if (!code || state.enrolling) return;
       state.enrolling = true;
@@ -1911,8 +2250,8 @@
       let invite = null;
       try {
         // A removed phone needs a fresh identity
-        if (auth.currentUser?.isAnonymous) await signOut(auth);
-        const { user } = await signInAnonymously(auth);
+        if (!keepIdentity && auth.currentUser?.isAnonymous) await signOut(auth);
+        const user = keepIdentity && auth.currentUser ? auth.currentUser : (await signInAnonymously(auth)).user;
         const inviteRef = doc(db, 'organizations', orgId, 'invitations', code);
         invite = (await getDoc(inviteRef)).data();
         if (!invite || invite.usedBy || toDateObj(invite.expiresAt).getTime() < Date.now()) throw Object.assign(new Error('invite'), { code: 'invite' });
@@ -1925,7 +2264,7 @@
         });
         batch.set(doc(db, 'organizations', orgId, 'counters', 'devices'), { approved: increment(1), lastDeviceId: user.uid }, { merge: true });
         await batch.commit();
-        try { localStorage.setItem(PHONE_KEY, orgId); } catch {}
+        try { localStorage.setItem(PHONE_KEY, orgId); localStorage.removeItem(APPLY_ORG); } catch {}
         clearJoin();
         state.enrolling = false;
         state.user = user;
@@ -2746,6 +3085,7 @@
               <div>
                 <div class="text-xl font-extrabold text-white">${escapeHtml(emp.name)}</div>
                 ${emp.jobTitle ? `<div class="text-xs text-emerald-300 font-medium mt-0.5">${escapeHtml(emp.jobTitle)}</div>` : ''}
+                ${groupLine(emp) ? `<div class="text-[11px] text-slate-400">${escapeHtml(groupLine(emp))}</div>` : ''}
                 <div class="text-xs text-slate-300 mt-2 space-y-0.5">
                   <div>${escapeHtml(emp.email || '')}</div>
                   <div dir="ltr">${escapeHtml(emp.phone || '')}</div>
@@ -2920,8 +3260,8 @@
                   <input name="name" required value="${escapeHtml(emp?.name || '')}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
                 </div>
                 <div>
-                  <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('email'))} *</label>
-                  <input name="email" type="email" required value="${escapeHtml(emp?.email || '')}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
+                  <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('email'))}${state.orgId ? '' : ' *'}</label>
+                  <input name="email" type="email" ${state.orgId ? '' : 'required'} value="${escapeHtml(emp?.email || '')}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
                 </div>
                 <div>
                   <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('phone'))} *</label>
@@ -2931,6 +3271,7 @@
                   <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('jobTitle'))}</label>
                   <input name="jobTitle" value="${escapeHtml(emp?.jobTitle || '')}" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
                 </div>
+                ${groupFields(emp)}
                 <div>
                   <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('hourlyRate'))} (${escapeHtml(state.settings.currency)})</label>
                   ${isEdit
@@ -3005,6 +3346,8 @@
           email: String(fd.get('email') || '').trim().toLowerCase(),
           phone: String(fd.get('phone') || '').trim(),
           jobTitle: String(fd.get('jobTitle') || '').trim(),
+          department: String(fd.get('department') || ''),
+          shiftId: String(fd.get('shiftId') || ''),
           ...(fd.has('hourlyRate') ? { hourlyRate: Number(fd.get('hourlyRate')) || 0 } : {}),
           maxAdvance: String(fd.get('maxAdvance') ?? '').trim() === '' ? null : Number(fd.get('maxAdvance')),
           active: fd.get('active') === 'on',
@@ -3430,6 +3773,7 @@
       const filtered = state.employees.filter((e) => {
         if (state.empFilter.status === 'active' && e.active === false) return false;
         if (state.empFilter.status === 'inactive' && e.active !== false) return false;
+        if (state.empFilter.department && e.department !== state.empFilter.department) return false;
         if (!q) return true;
         return (e.name || '').toLowerCase().includes(q)
           || (e.email || '').toLowerCase().includes(q)
@@ -3447,12 +3791,17 @@
                 <option value="active" ${state.empFilter.status === 'active' ? 'selected' : ''}>${escapeHtml(t('active'))}</option>
                 <option value="inactive" ${state.empFilter.status === 'inactive' ? 'selected' : ''}>${escapeHtml(t('suspended'))}</option>
               </select>
+              ${(state.settings.departments || []).length ? `<select id="emp-dep-filter" class="glass-input rounded-xl px-3 py-2.5 text-sm">
+                <option value="">${escapeHtml(t('departments'))}</option>
+                ${state.settings.departments.map((d) => `<option value="${escapeHtml(d)}" ${state.empFilter.department === d ? 'selected' : ''}>${escapeHtml(d)}</option>`).join('')}
+              </select>` : ''}
             </div>
             <button id="btn-add-emp" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm flex items-center justify-center gap-2 transition shrink-0">
               ${ICONS.plus} <span>${escapeHtml(t('addEmployee'))}</span>
             </button>
           </div>
 
+          ${renderApplicationsCard()}
           ${renderPhonesCard()}
 
           ${filtered.length === 0 ? `
@@ -3467,6 +3816,7 @@
                       <div class="min-w-0">
                         <h4 class="font-bold text-white truncate">${escapeHtml(emp.name)}</h4>
                         ${emp.jobTitle ? `<p class="text-xs text-emerald-300 truncate">${escapeHtml(emp.jobTitle)}</p>` : ''}
+                        ${groupLine(emp) ? `<p class="text-[11px] text-slate-400 truncate">${escapeHtml(groupLine(emp))}</p>` : ''}
                       </div>
                     </div>
                     <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${emp.active !== false ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'bg-rose-500/20 text-rose-300 border border-rose-400/30'}">
@@ -4148,6 +4498,7 @@
             <form id="settings-form" data-section="${tab}" class="space-y-4">${body}</form>
             ${updated}
           </div>
+          ${tab === 'attendance' ? renderGroupsCard() : ''}
         </div>`;
     }
 
@@ -4648,6 +4999,8 @@
 
       if (state.role === 'guest') app.innerHTML = renderAuthView();
       else if (state.role === 'join') app.innerHTML = renderJoinView();
+      else if (state.role === 'apply') app.innerHTML = renderApplyView();
+      else if (state.role === 'applyStatus') app.innerHTML = renderApplyStatusView();
       else if (state.role === 'phoneOff') app.innerHTML = renderPhoneOffView();
       else if (state.role === 'register') app.innerHTML = renderRegisterView();
       else if (state.role === 'locked') app.innerHTML = renderLockedView();
@@ -4704,6 +5057,15 @@
         await signOut(auth);
       };
 
+      const applyForm = document.getElementById('apply-form');
+      if (applyForm) applyForm.onsubmit = (e) => { e.preventDefault(); submitApplication(applyForm); };
+      const applyCancel = document.getElementById('apply-cancel');
+      if (applyCancel) applyCancel.onclick = () => {
+        clearApply();
+        if (state.user) subscribeData(); else { state.role = 'guest'; render(); }
+      };
+      bindApplications();
+      bindGroups();
       const joinForm = document.getElementById('join-form');
       if (joinForm) joinForm.onsubmit = (e) => { e.preventDefault(); enrollPhone(String(new FormData(joinForm).get('deviceName') || '').trim()); };
       const joinCancel = document.getElementById('join-cancel');
@@ -4844,6 +5206,8 @@
           if (searchEl) searchEl.oninput = (e) => { state.empFilter.search = e.target.value; render(); };
           const statusEl = document.getElementById('emp-status-filter');
           if (statusEl) statusEl.onchange = (e) => { state.empFilter.status = e.target.value; render(); };
+          const depEl = document.getElementById('emp-dep-filter');
+          if (depEl) depEl.onchange = (e) => { state.empFilter.department = e.target.value; render(); };
           const addBtn = document.getElementById('btn-add-emp');
           if (addBtn) addBtn.onclick = () => openEmployeeModal(null);
 
@@ -5208,7 +5572,7 @@
           workspaceRun++;
           stopDeviceCheck();
           clearSubscriptions();
-          state.role = joinToken() ? 'join' : 'guest';
+          state.role = joinToken() ? 'join' : applyToken() ? 'apply' : 'guest';
           render();
         }
       });
