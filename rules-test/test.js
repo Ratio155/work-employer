@@ -247,6 +247,20 @@ await test('a phone cannot edit or delete records, or change locations', async (
   await assertFails(updateDoc(doc(phone('p3'), 'organizations/carol/locations/shop'), { radius: 99999 }));
 });
 
+// ---------- live location ----------
+const share = (db, uid, employeeId = 'e1') => setDoc(doc(db, 'organizations/carol/liveLocations', employeeId), { lat: 30.0444, lng: 31.2357, accuracy: 10, at: serverTimestamp(), deviceId: uid });
+await test('live location is refused while the company has it off', () => assertFails(share(phone('p3'), 'p3')));
+await test('a phone shares only its own employee, and only the admin and that phone read it', async () => {
+  await setDoc(doc(carol, 'organizations/carol/settings/company'), { liveTracking: true }, { merge: true });
+  await assertSucceeds(share(phone('p3'), 'p3'));
+  await assertFails(share(phone('p3'), 'p3', 'e2'));
+  await assertFails(share(phone('p1'), 'p1'));
+  await assertSucceeds(getDocs(collection(carol, 'organizations/carol/liveLocations')));
+  await assertFails(getDocs(collection(bob, 'organizations/carol/liveLocations')));
+  await assertFails(getDoc(doc(boss, 'organizations/carol/liveLocations/e1')));
+  await assertSucceeds(deleteDoc(doc(phone('p3'), 'organizations/carol/liveLocations/e1')));
+});
+
 await env.cleanup();
 console.log(failed ? `${failed} test(s) FAILED` : 'All security tests passed');
 process.exit(failed ? 1 : 0);
