@@ -149,6 +149,29 @@ service cloud.firestore {
         allow write: if companyOpen(orgId);
       }
       match /advances/{id} { allow read, write: if companyOpen(orgId); }
+
+      // Phase 5: work sites, and phone clock-in checked by the server
+      match /locations/{id} {
+        allow read: if companyOpen(orgId) || (isPhone(orgId) && companyActive(orgId));
+        allow write: if companyOpen(orgId);
+      }
+      function atSite(d) {
+        let site = get(/databases/$(database)/documents/organizations/$(orgId)/locations/$(d.siteId)).data;
+        return site.active == true && d.accuracy <= 100
+          && latlng.value(d.lat, d.lng).distance(latlng.value(site.lat, site.lng)) <= site.radius;
+      }
+      match /attendance/{punchId} {
+        allow create: if isPhone(orgId) && companyActive(orgId)
+          && request.resource.data.keys().hasOnly(['employeeUid', 'employeeName', 'type', 'timestamp', 'source', 'deviceId', 'editedByAdmin', 'adminNote', 'siteId', 'lat', 'lng', 'accuracy'])
+          && request.resource.data.employeeUid == phoneEmployee(orgId)
+          && request.resource.data.type in ['in', 'out']
+          && request.resource.data.timestamp == request.time
+          && request.resource.data.source == 'phone'
+          && request.resource.data.deviceId == request.auth.uid
+          && request.resource.data.editedByAdmin == false
+          && request.resource.data.adminNote == ''
+          && atSite(request.resource.data);
+      }
       match /settings/{id} {
         allow read: if (id in ['company', 'kiosk'] && companyOpen(orgId)) || (id == 'company' && isPhone(orgId) && companyActive(orgId));
         allow write: if id in ['company', 'kiosk'] && companyOpen(orgId);

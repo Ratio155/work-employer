@@ -541,6 +541,7 @@
        MAIN APPLICATION SCRIPT (ES MODULE WITH FIREBASE v11.6.1)
   ================================================================ -->
   <script type="module">
+    import { runTransaction as punchTx } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import {
       getAuth,
@@ -1474,6 +1475,71 @@
       };
       document.querySelectorAll('[data-del-dep]').forEach((b) => { b.onclick = () => saveGroups({ departments: (state.settings.departments || []).filter((d) => d !== b.dataset.delDep) }); });
       document.querySelectorAll('[data-del-shift]').forEach((b) => { b.onclick = () => saveGroups({ shifts: (state.settings.shifts || []).filter((x) => x.id !== b.dataset.delShift) }); });
+    }
+
+    // ---------- Phase 5: work sites and GPS clock-in ----------
+    const L = (en, ar) => state.lang === 'ar' ? ar : en;
+    const siteBtn = 'px-4 py-2 rounded-xl bg-emerald-500 text-white text-xs font-bold';
+    const getPosition = () => new Promise((ok, fail) => navigator.geolocation.getCurrentPosition((p) => ok(p.coords), fail, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
+    const metres = (a, b) => { const r = Math.PI / 180; const h = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2; return 12742000 * Math.asin(Math.sqrt(h)); };
+
+    function renderSitesCard() {
+      if (!state.orgId) return '';
+      return `<div class="panel space-y-3"><h3 class="font-extrabold text-sm">${L('Work sites', 'مواقع العمل')}</h3>
+        ${(state.sites || []).map((x) => `<div class="flex justify-between text-xs"><span>${escapeHtml(x.name)} · ${x.radius} m</span><button type="button" data-del-site="${x.id}">✕</button></div>`).join('')}
+        <form id="site-form" class="flex flex-wrap gap-2"><input name="name" required maxlength="60" placeholder="${L('Site name', 'اسم الموقع')}" class="glass-input rounded-xl px-3 py-2 text-xs">
+        <input name="radius" type="number" min="30" max="5000" value="100" required aria-label="${L('Radius in metres', 'نصف القطر بالمتر')}" class="glass-input rounded-xl px-3 py-2 text-xs">
+        <button class="${siteBtn}">${L('Add my current location', 'أضف موقعي الحالي')}</button></form></div>`;
+    }
+
+    function punchButton() {
+      if (!(state.sites || []).length) return '';
+      const isIn = getEmployeeStatus(state.currentEmployee.id).isIn;
+      return `<button id="punch-btn" class="w-full ${siteBtn}">${isIn ? L('Clock out here', 'تسجيل انصراف من هنا') : L('Clock in here', 'تسجيل حضور من هنا')}</button>`;
+    }
+
+    async function punch(button) {
+      button.disabled = true;
+      try {
+        const at = await getPosition();
+        if (at.accuracy > 100) throw new Error(L('GPS signal is weak. Try again near a window or outside.', 'إشارة GPS ضعيفة. حاول قرب نافذة أو بالخارج.'));
+        const here = { lat: at.latitude, lng: at.longitude };
+        const site = state.sites.find((x) => metres(here, x) <= x.radius);
+        if (!site) throw new Error(L('You are outside every work site.', 'أنت خارج مواقع العمل.'));
+        const emp = state.currentEmployee;
+        // A transaction only succeeds online, so the server sets the time
+        await punchTx(db, async (tx) => tx.set(doc(publicCol('attendance')), {
+          employeeUid: emp.id, employeeName: emp.name || 'Employee', type: getEmployeeStatus(emp.id).isIn ? 'out' : 'in',
+          timestamp: serverTimestamp(), source: 'phone', deviceId: auth.currentUser.uid, editedByAdmin: false, adminNote: '',
+          siteId: site.id, lat: here.lat, lng: here.lng, accuracy: at.accuracy
+        }));
+        playTone('success');
+      } catch (err) {
+        playTone('error');
+        showToast(err.message, 'error');
+        button.disabled = false;
+      }
+    }
+
+    function bindSites() {
+      if (state.orgId && state.user && !state.unsubs.some((f) => f.sites)) {
+        const stop = onSnapshot(publicCol('locations'), (snap) => { state.sites = snap.docs.map((d) => ({ id: d.id, ...d.data() })); render(); }, () => {});
+        const off = () => { stop(); state.sites = []; };
+        off.sites = true;
+        state.unsubs.push(off);
+      }
+      const form = document.getElementById('site-form');
+      if (form) form.onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        try {
+          const at = await getPosition();
+          await addDoc(publicCol('locations'), { name: String(fd.get('name')).trim(), radius: Number(fd.get('radius')), lat: at.latitude, lng: at.longitude, active: true });
+        } catch (err) { showToast(err.message, 'error'); }
+      };
+      document.querySelectorAll('[data-del-site]').forEach((b) => { b.onclick = () => deleteDoc(publicDoc('locations', b.dataset.delSite)); });
+      const button = document.getElementById('punch-btn');
+      if (button) button.onclick = () => punch(button);
     }
 
     // Attendance rules: late = first clock-in of a working day after shift start + grace
@@ -4498,7 +4564,7 @@
             <form id="settings-form" data-section="${tab}" class="space-y-4">${body}</form>
             ${updated}
           </div>
-          ${tab === 'attendance' ? renderGroupsCard() : ''}
+          ${tab === 'attendance' ? renderGroupsCard() + renderSitesCard() : ''}
         </div>`;
     }
 
@@ -4881,6 +4947,7 @@
           </header>
 
           <main class="flex-1 p-4 sm:p-6 max-w-5xl w-full mx-auto space-y-6">
+            ${state.phoneMode ? punchButton() : ''}
             <!-- Instruction Banner -->
             <div class="glass rounded-2xl p-4 border-emerald-400/30 bg-emerald-950/30 flex items-center gap-3 text-xs sm:text-sm text-emerald-100 no-print">
               <span class="text-emerald-300 shrink-0">${ICONS.lock}</span>
@@ -4960,7 +5027,7 @@
                               <td class="py-2.5 px-4 font-mono text-white">${escapeHtml(formatTime(log.timestamp))}</td>
                               <td class="py-2.5 px-4"><span class="px-2 py-0.5 rounded-full font-bold ${log.type === 'in' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}">${log.type.toUpperCase()}</span></td>
                               <td class="py-2.5 px-4 text-slate-400">
-                                ${log.editedByAdmin ? `<span class="text-sky-300 font-semibold">${escapeHtml(t('editedByAdmin'))}</span>${log.adminNote ? ` — ${escapeHtml(log.adminNote)}` : ''}` : escapeHtml(t('sourceKiosk'))}
+                                ${log.editedByAdmin ? `<span class="text-sky-300 font-semibold">${escapeHtml(t('editedByAdmin'))}</span>${log.adminNote ? ` — ${escapeHtml(log.adminNote)}` : ''}` : log.source === 'phone' ? 'GPS' : escapeHtml(t('sourceKiosk'))}
                               </td>
                             </tr>`).join('')}
                       </tbody>
@@ -5066,6 +5133,7 @@
       };
       bindApplications();
       bindGroups();
+      bindSites();
       const joinForm = document.getElementById('join-form');
       if (joinForm) joinForm.onsubmit = (e) => { e.preventDefault(); enrollPhone(String(new FormData(joinForm).get('deviceName') || '').trim()); };
       const joinCancel = document.getElementById('join-cancel');
