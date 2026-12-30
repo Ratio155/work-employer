@@ -223,6 +223,30 @@ await test('a closed link accepts no more requests', async () => {
   await assertFails(request(phone('n2'), 'n2'));
 });
 
+// ---------- clock in from a phone ----------
+await setDoc(doc(carol, 'organizations/carol/locations/shop'), { name: 'Shop', address: '', lat: 30.0444, lng: 31.2357, radius: 100, restrict: true, active: true, departments: [] });
+await setDoc(doc(carol, 'organizations/carol/employees/e1'), { name: 'Sam', active: true });
+function punch(db, uid, n, changes = {}) {
+  const b = writeBatch(db);
+  b.set(doc(db, 'organizations/carol/attendance', n), { employeeUid: 'e1', employeeName: 'Sam', type: 'in', timestamp: serverTimestamp(), source: 'phone', deviceId: uid, locationId: 'shop', locationName: 'Shop', lat: 30.0445, lng: 31.2358, accuracy: 12, ...changes });
+  b.set(doc(db, 'organizations/carol/punchState/e1'), { at: serverTimestamp(), logId: n });
+  return b.commit();
+}
+await test('GEOFENCE: clock-in far from work is refused', () => assertFails(punch(phone('p3'), 'p3', 'far', { lat: 30.06 })));
+await test('a phone cannot fake time, person, or poor GPS', async () => {
+  await assertFails(punch(phone('p3'), 'p3', 'x1', { timestamp: ago(1) }));
+  await assertFails(punch(phone('p3'), 'p3', 'x2', { employeeUid: 'e2', employeeName: 'Mona' }));
+  await assertFails(punch(phone('p3'), 'p3', 'x3', { accuracy: 5000 }));
+});
+await test('a removed phone cannot clock in', () => assertFails(punch(phone('p1'), 'p1', 'x4')));
+await test('clock-in inside the area works', () => assertSucceeds(punch(phone('p3'), 'p3', 'ok1')));
+await test('a second punch within a minute is refused', () => assertFails(punch(phone('p3'), 'p3', 'ok2', { type: 'out' })));
+await test('a phone cannot edit or delete records, or change locations', async () => {
+  await assertFails(updateDoc(doc(phone('p3'), 'organizations/carol/attendance/ok1'), { type: 'out' }));
+  await assertFails(deleteDoc(doc(phone('p3'), 'organizations/carol/attendance/ok1')));
+  await assertFails(updateDoc(doc(phone('p3'), 'organizations/carol/locations/shop'), { radius: 99999 }));
+});
+
 await env.cleanup();
 console.log(failed ? `${failed} test(s) FAILED` : 'All security tests passed');
 process.exit(failed ? 1 : 0);
