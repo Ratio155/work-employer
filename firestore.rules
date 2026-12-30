@@ -155,6 +155,17 @@ service cloud.firestore {
         allow read: if companyOpen(orgId) || (isPhone(orgId) && companyActive(orgId));
         allow write: if companyOpen(orgId);
       }
+      // Live location of clocked-in phones
+      match /live/{deviceId} {
+        allow read: if companyOpen(orgId);
+        allow create, update: if isPhone(orgId) && request.auth.uid == deviceId && companyActive(orgId)
+          && request.resource.data.keys().hasOnly(['employeeId', 'name', 'lat', 'lng', 'accuracy', 'at'])
+          && request.resource.data.employeeId == phoneEmployee(orgId)
+          && text(request.resource.data, 'name', 0, 120)
+          && request.resource.data.lat is number && request.resource.data.lng is number
+          && request.resource.data.at == request.time;
+        allow delete: if (signedIn() && request.auth.uid == deviceId) || companyOpen(orgId);
+      }
       function atSite(d) {
         let site = get(/databases/$(database)/documents/organizations/$(orgId)/locations/$(d.siteId)).data;
         return site.active == true && d.accuracy <= 100
