@@ -26,7 +26,7 @@ function register(db, uid, changes = {}) {
 }
 function ownerChange(db, orgId, changes, logId) {
   const b = writeBatch(db);
-  b.set(doc(db, 'platformLogs', logId), { actorUid: 'boss', at: serverTimestamp(), action: 'test', target: orgId });
+  b.set(doc(db, 'platformLogs', logId), { actorUid: 'boss', actorEmail: 'boss@x.com', at: serverTimestamp(), action: 'test', target: orgId, details: 'test' });
   b.update(doc(db, 'organizations', orgId), { ...changes, lastLogId: logId });
   return b.commit();
 }
@@ -36,7 +36,7 @@ async function test(name, fn) {
   try { await fn(); console.log('PASS', name); } catch (e) { failed++; console.log('FAIL', name, '-', e.message); }
 }
 
-const alice = as('alice'), bob = as('bob'), boss = as('boss', { owner: true });
+const alice = as('alice'), bob = as('bob'), boss = as('boss', { owner: true, auth_time: Math.floor(Date.now() / 1000) });
 
 await test('customer cannot choose a longer trial', () => assertFails(register(alice, 'alice', { trialDays: 999 })));
 await test('customer cannot choose a bigger device limit', () => assertFails(register(alice, 'alice', { employeeDeviceLimit: 999 })));
@@ -190,7 +190,7 @@ await test('REVOKE: removed phone loses access and frees a place', async () => {
 });
 await test('owner removes a phone, with an audit record', async () => {
   const b = writeBatch(boss);
-  b.set(doc(boss, 'platformLogs/r1'), { actorUid: 'boss', at: serverTimestamp(), action: 'revoke', target: 'carol' });
+  b.set(doc(boss, 'platformLogs/r1'), { actorUid: 'boss', actorEmail: 'boss@x.com', at: serverTimestamp(), action: 'revoke', target: 'carol', details: 'test' });
   b.update(doc(boss, 'organizations/carol/employeeDevices/p2'), { status: 'revoked', revokedAt: serverTimestamp(), lastLogId: 'r1' });
   b.set(doc(boss, 'organizations/carol/counters/devices'), { approved: increment(-1), lastDeviceId: 'p2' }, { merge: true });
   await assertSucceeds(b.commit());
