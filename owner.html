@@ -5,34 +5,141 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>WorkTrack Owner</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@1&display=swap">
 <style>
-  :root{--bg:#f3f6f4;--card:#fff;--ink:#14201b;--muted:#64746c;--line:#dfe7e2;--green:#047857;--red:#be123c;--amber:#b45309}
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,Segoe UI,Arial,sans-serif;padding:16px}
-  main{max-width:1100px;margin:0 auto;display:grid;gap:16px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0}
-  h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 10px}
-  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
-  .stats b{display:block;font-size:26px}.muted{color:var(--muted)}
-  input,button{font:inherit;border-radius:10px;border:1px solid var(--line);padding:8px 12px;background:#fff;color:var(--ink);max-width:100%}
-  button{cursor:pointer;font-weight:600}
-  .primary{background:var(--green);border-color:var(--green);color:#fff}
-  .danger{color:var(--red);border-color:#f3b4c0}
-  .scroll{overflow-x:auto}
-  table{width:100%;border-collapse:collapse;white-space:nowrap}
-  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
-  th{font-size:12px;color:var(--muted)}
-  .pill{font-size:12px;font-weight:700;border-radius:99px;padding:2px 10px;background:#e7f5ee;color:var(--green)}
-  .pill.bad{background:#fdecef;color:var(--red)}.pill.trial{background:#fdf3e3;color:var(--amber)}
-  dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0 0 12px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
-  code{background:#eef2f0;border-radius:6px;padding:2px 6px;overflow-wrap:anywhere}
-  #msg{position:fixed;bottom:16px;left:16px;right:16px;max-width:520px;margin:auto;background:#14201b;color:#fff;padding:12px 16px;border-radius:12px;display:none}
+:root{--page:#f4f4f2;--g1:#bfe3da;--g2:#e3ebe8;--g3:#eadfd3;--card:#fff;--soft:#f2f4f3;--ink:#0d1f1c;--muted:#6b7b77;--dark:#0b2421;--dark2:#123631;--mint:#8fe6c8;--teal:#1f8a70;--peach:#ffb38a;--red:#c0364f;--shadow:0 10px 30px -14px rgba(11,36,33,.28)}
+:root[data-theme=dark]{--page:#06100f;--g1:#0f332d;--g2:#0c1c1a;--g3:#1d1a15;--card:#10211f;--soft:#172d2a;--ink:#e8f3f0;--muted:#8fa7a1;--dark:#0a1f1c;--dark2:#14403a;--shadow:0 10px 30px -14px #000}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--page);color:var(--ink);font:14px/1.45 Inter,system-ui,Segoe UI,Arial,sans-serif;min-height:100vh;padding:10px}
+button,input{font:inherit;color:inherit;max-width:100%}
+button{cursor:pointer;border:0;border-radius:99px;padding:8px 16px;font-weight:600;background:var(--soft);transition:transform .2s,box-shadow .2s,background .2s}
+button:hover{transform:translateY(-1px);box-shadow:var(--shadow)}button:active{transform:scale(.96)}
+button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+input{border:1px solid transparent;border-radius:12px;background:var(--soft);padding:9px 12px}
+.btn-dark{background:var(--dark);color:#fff}.btn-peach{background:var(--peach);color:#2b1307}.btn-mint{background:var(--mint);color:#06251d}.btn-red{color:var(--red)}
+.canvas{min-height:calc(100vh - 20px);border-radius:24px;padding:14px 14px 20px 92px;background:radial-gradient(circle at 0 0,var(--g1),transparent 55%),radial-gradient(circle at 100% 30%,var(--g3),transparent 55%),var(--g2)}
+.rail{position:fixed;top:22px;bottom:22px;left:22px;width:54px;background:var(--dark);border-radius:99px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 0;z-index:20;box-shadow:var(--shadow)}
+.rail .logo{color:#dffaf1;margin-bottom:14px}
+.rail button{position:relative;width:38px;height:38px;padding:0;display:grid;place-items:center;background:none;color:#8fb0a8;z-index:1;flex:none}
+.rail button:hover{box-shadow:none;color:#fff;transform:scale(1.12)}
+.rail button.on{color:#06251d}
+.rail button::after{content:attr(data-tip);position:absolute;left:46px;top:50%;translate:-6px -50%;background:var(--dark2);color:#fff;font-size:11px;padding:3px 9px;border-radius:8px;white-space:nowrap;opacity:0;pointer-events:none;transition:.2s}
+.rail button:hover::after,.rail button:focus-visible::after{opacity:1;translate:0 -50%}
+.ind{position:absolute;width:38px;height:38px;left:8px;top:0;border-radius:50%;background:var(--mint);box-shadow:0 0 18px rgba(143,230,200,.55);transition:top .45s cubic-bezier(.3,1.4,.5,1),left .45s cubic-bezier(.3,1.4,.5,1),opacity .2s}
+.ind::after{content:"";position:absolute;right:-9px;top:14px;width:5px;height:10px;border-radius:0 8px 8px 0;background:var(--mint)}
+.spacer{flex:1}
+svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.view{max-width:1300px;margin:0 auto;transition:opacity .2s,filter .2s,transform .2s}
+.view.leave{opacity:0;filter:blur(6px);transform:translateY(8px)}
+h1{font-size:26px;font-weight:600;margin:0;letter-spacing:-.02em}h2{font-size:15px;font-weight:600;margin:0}
+.muted{color:var(--muted)}.small{font-size:12px}
+.card{background:var(--card);border-radius:18px;padding:16px;box-shadow:var(--shadow);min-width:0}
+.lift{transition:transform .25s,box-shadow .25s}.lift:hover{transform:translateY(-4px);box-shadow:0 18px 34px -14px rgba(11,36,33,.4)}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.cols{display:grid;gap:12px;grid-template-columns:minmax(0,2.1fr) minmax(0,1fr);align-items:start}
+.stack{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.r3{display:grid;gap:12px;grid-template-columns:1.3fr 1fr .9fr}.r2{display:grid;gap:12px;grid-template-columns:1.35fr 1fr}
+.r4{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.hero{background:linear-gradient(120deg,var(--dark),var(--dark2));color:#fff;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:20px}
+.hero h1{font-size:24px}.hero em{font:italic 400 1.2em 'Instrument Serif',Georgia,serif;color:var(--peach)}
+.hero p{margin:8px 0 14px;color:#a9c7c0;font-size:13px;max-width:380px}
+.hero .side{display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;gap:10px}
+.chip{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:3px 11px;font-size:12px;font-weight:600;background:var(--soft)}
+.hero .chip{background:rgba(255,255,255,.1)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--mint);animation:pulse 1.8s infinite}
+.paid{background:#d6f5e7;color:#0d6b4f}.trial{background:#ffe7d6;color:#a4511f}.expired,.suspended{background:#fbdde3;color:#a52a41}
+.faces{display:flex}.faces .av{margin-left:-8px;border:2px solid var(--dark)}
+.av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:12px;color:#06251d;flex:none}
+.av.big{width:74px;height:74px;font-size:24px;border:4px solid var(--card)}
+.c0{background:linear-gradient(135deg,#8fe6c8,#c9f3e3)}.c1{background:linear-gradient(135deg,#ffb38a,#ffdcc7)}.c2{background:linear-gradient(135deg,#bfe4a8,#e2f3d5)}.c3{background:linear-gradient(135deg,#a9d5ec,#d8edf8)}
+.people{display:flex;gap:10px;overflow-x:auto;padding:2px}
+.person{background:none;padding:4px;border-radius:14px;display:grid;justify-items:center;gap:6px;width:78px;flex:none;font-size:12px}
+.person .av{width:52px;height:52px;font-size:16px}.person span:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.big-num{font-size:36px;font-weight:500;letter-spacing:-.02em;display:flex;align-items:baseline;gap:8px}
+.big-num small{font-size:12px;color:var(--muted);font-weight:400}
+.odo{display:inline-flex;height:1.1em;overflow:hidden;line-height:1.1em}
+.odo i{font-style:normal;display:flex;flex-direction:column;transition:transform 1.3s cubic-bezier(.2,.8,.2,1)}
+.meter{height:7px;border-radius:9px;background:var(--soft);overflow:hidden}
+.meter b{display:block;height:100%;border-radius:9px;background:var(--teal);width:var(--w);animation:grow 1.1s .25s cubic-bezier(.2,.8,.2,1) both}
+.stripes{height:13px;background:repeating-linear-gradient(90deg,rgba(107,123,119,.22) 0 4px,transparent 4px 7px)}
+.stripes b{height:100%;display:block;width:var(--w);background:repeating-linear-gradient(90deg,var(--teal) 0 4px,transparent 4px 7px);animation:grow 1.3s .3s ease both}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;font-size:11px}
+.bars{display:flex;gap:8px;align-items:flex-end;justify-content:space-around;height:128px}
+.bar{display:grid;justify-items:center;gap:5px;font-size:11px;color:var(--muted);flex:1}
+.bar .tube{width:100%;max-width:24px;height:100px;border-radius:99px;background:var(--soft);display:flex;align-items:flex-end;overflow:hidden;position:relative}
+.bar .tube b{width:100%;height:var(--h);border-radius:99px;background:var(--peach);animation:rise-bar 1s .3s cubic-bezier(.2,.8,.2,1) both}
+.bar.now .tube b{background:linear-gradient(var(--mint),var(--teal))}
+.seg{display:inline-flex;background:var(--soft);border-radius:99px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg button{background:none;padding:4px 11px;font-size:12px}.seg button.on{background:var(--dark);color:#fff}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.tile{background:var(--soft);border-radius:14px;padding:12px;text-align:center}.tile .big-num{justify-content:center;font-size:24px}
+.pillcard{background:var(--dark);border-radius:18px;padding:10px;box-shadow:var(--shadow)}
+.pillcard button{width:100%;background:var(--card);display:flex;align-items:center;gap:10px;text-align:left;border-radius:14px;padding:10px 12px}
+.pro{display:grid;grid-template-columns:96px 1fr;gap:14px}
+.pro .badge{border-radius:14px;padding:12px;background:linear-gradient(#cdf2e4,#ffe4d3);color:#0d1f1c;display:flex;flex-direction:column;justify-content:space-between;font-weight:700}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:10px 0 6px}
+.week button{background:none;border-radius:12px;padding:6px 0;display:grid;justify-items:center;font-size:11px;color:var(--muted)}
+.week button strong{font-size:14px;color:var(--ink)}.week button.on{background:var(--dark);color:#cfe}.week button.on strong{color:#fff}
+.week i{width:5px;height:5px;border-radius:50%;background:transparent}.week .has i{background:var(--peach)}
+.scroller{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 12px}
+.mini{flex:0 0 132px;background:var(--card);border-radius:14px;padding:7px;text-align:left;box-shadow:var(--shadow);font-size:12px}
+.thumb{height:66px;border-radius:10px;display:grid;place-items:center;font-size:22px;font-weight:700;color:#06251d;margin-bottom:7px;position:relative}
+.thumb .chip{position:absolute;top:6px;left:6px;font-size:10px;padding:1px 7px}
+.clip{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tabs{display:flex;gap:14px;margin:6px 0 8px}.tabs button{background:none;box-shadow:none;border-radius:0;padding:4px 0;font-size:12px;color:var(--muted);border-bottom:2px solid transparent}.tabs button.on{color:var(--ink);border-color:var(--teal)}
+.note{display:flex;gap:10px;align-items:center;background:var(--card);border-radius:14px;padding:9px 10px;box-shadow:var(--shadow);margin-bottom:7px;font-size:12px}
+.note>div{min-width:0;flex:1}
+.banner{height:92px;margin:-16px -16px 0;border-radius:18px 18px 0 0;background:linear-gradient(120deg,var(--dark),var(--dark2))}
+.who{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}.who .av{margin-top:-26px}.who>div:nth-child(2){flex:1;min-width:180px;padding-top:8px}.who .actions{display:flex;gap:8px;flex-wrap:wrap;padding-top:14px}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:5px 16px;margin:0;font-size:13px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
+code{background:var(--soft);border-radius:6px;padding:2px 6px;overflow-wrap:anywhere}
+.library{display:grid;gap:12px;grid-template-columns:minmax(0,1fr) 250px;align-items:start}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+.company{padding:8px;border-radius:18px;background:var(--card);box-shadow:var(--shadow);display:grid;gap:4px;align-content:start;text-align:left;font-weight:400;cursor:pointer}
+.company .thumb{height:96px;font-size:30px;margin:0}.company strong{padding:4px 4px 0}.company>span{padding:0 4px}
+.field{display:grid;gap:5px;font-size:12px;color:var(--muted)}.field input{color:var(--ink)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--soft);vertical-align:top}th{font-size:12px;color:var(--muted);font-weight:600}
+.enter [data-a]{animation:enter .65s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0)*70ms)}
+.enter .av,.enter .thumb{animation:pop .5s .35s cubic-bezier(.3,1.5,.5,1) both}
+.letters span{display:inline-block;white-space:pre}.enter .letters span{animation:letter .45s both;animation-delay:calc(var(--n)*28ms + .2s)}
+body:not(.in){display:grid;place-items:center;background:radial-gradient(circle,#0f3a32,#061715 70%)}
+.gate{width:min(400px,92vw);color:var(--ink);animation:enter .7s both;display:grid;gap:10px}
+.gate form{display:grid;gap:10px}
+#splash{position:fixed;inset:0;z-index:50;background:radial-gradient(circle,#0f3a32,#061715 68%)}
+#mark{position:absolute;left:50%;top:50%;translate:-50% -50%;color:#dffaf1;transition:left .7s cubic-bezier(.7,0,.2,1),top .7s cubic-bezier(.7,0,.2,1),scale .7s}
+#mark svg{width:64px;height:64px;filter:drop-shadow(0 0 12px rgba(143,230,200,.6))}
+#mark path,#mark circle{stroke-dasharray:70;animation:draw 1s ease both}#mark path{animation-delay:.55s}
+#tag{position:absolute;left:0;right:0;top:calc(50% + 44px);text-align:center;font:italic 18px 'Instrument Serif',Georgia,serif;color:#9fc4bb;animation:enter .8s .7s both;transition:opacity .3s}
+#splash.fly #mark{left:49px;top:53px;scale:.42}#splash.fly #tag{opacity:0}
+dialog{border:0;border-radius:20px;padding:20px;width:min(420px,92vw);background:var(--card);color:var(--ink);box-shadow:0 30px 70px -20px #000}
+dialog[open]{animation:pop .3s cubic-bezier(.3,1.4,.5,1)}dialog::backdrop{background:rgba(6,23,21,.55);backdrop-filter:blur(4px)}
+dialog form{display:grid;gap:12px}
+#msg{position:fixed;bottom:18px;left:50%;translate:-50% 0;width:max-content;max-width:min(520px,92vw);background:var(--dark);color:#fff;padding:11px 18px;border-radius:99px;z-index:60;box-shadow:var(--shadow);animation:enter .35s both}
+@keyframes enter{from{opacity:0;transform:translateY(18px) scale(.985);filter:blur(4px)}to{opacity:1;transform:none;filter:none}}
+@keyframes pop{from{opacity:0;transform:scale(.5)}to{opacity:1;transform:none}}
+@keyframes letter{from{opacity:0;transform:translateY(.45em) rotate(6deg)}to{opacity:1;transform:none}}
+@keyframes grow{from{width:0}}@keyframes rise-bar{from{height:0}}
+@keyframes draw{from{stroke-dashoffset:70}to{stroke-dashoffset:0}}
+@keyframes pulse{50%{opacity:.35;transform:scale(1.5)}}
+@media(max-width:1080px){.cols,.library{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:800px){.r3,.r2{grid-template-columns:minmax(0,1fr)}.r4{grid-template-columns:1fr 1fr}}
+@media(max-width:640px){
+ body{padding:0}.canvas{border-radius:0;padding:12px 12px 90px;min-height:100vh}
+ .rail{top:auto;left:10px;right:10px;bottom:10px;width:auto;height:54px;flex-direction:row;justify-content:space-around;padding:0 6px;gap:0}
+ .rail .logo,.rail .spacer,.rail button::after,.ind::after{display:none}.ind{left:0}
+ .hero .side{align-items:flex-start}
+ #splash.fly #mark{opacity:0}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
 </style>
 </head>
 <body>
-<main id="app"><div class="card">Loading…</div></main>
-<div id="msg" role="status"></div>
+<div id="splash" aria-hidden="true"><div id="mark"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg></div><div id="tag">Platform Owner</div></div>
+<div id="app"></div>
+<div id="msg" role="status" hidden></div>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, sendPasswordResetEmail, sendEmailVerification, signOut } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
@@ -46,17 +153,38 @@ const auth = getAuth(fbApp);
 const db = getFirestore(fbApp);
 const app = document.getElementById('app');
 const DAY = 86400000;
-const state = { orgs: [], logs: [], platform: {}, selected: null, search: '', unsubs: [] };
+const fresh = () => ({ orgs: [], logs: [], platform: {}, selected: null, search: '', filter: 'all', range: 7, tab: 'all', day: null, week: 0, phones: {}, shown: {}, page: 'dashboard', got: {}, ready: false, dirty: false });
+let state = fresh();
+let unsubs = [];
 
 // Company names are typed by strangers: always escape them before showing
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const millis = (value) => value ? (value.toMillis ? value.toMillis() : new Date(value).getTime()) : 0;
 const dateText = (value) => millis(value) ? new Date(millis(value)).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+const timeText = (value) => millis(value) ? new Date(millis(value)).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '…';
+const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => Array.from(w)[0] || '').join('').toUpperCase();
+const tone = (id) => 'c' + (Array.from(String(id)).reduce((n, c) => n + c.charCodeAt(0), 0) % 4);
+const face = (org, extra = '') => `<span class="av ${tone(org.id)} ${extra}">${esc(initials(org.companyName))}</span>`;
+
 let msgTimer;
 function toast(text) {
   const el = document.getElementById('msg');
-  el.textContent = text; el.style.display = 'block';
-  clearTimeout(msgTimer); msgTimer = setTimeout(() => { el.style.display = 'none'; }, 5000);
+  el.textContent = text; el.hidden = false;
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => { el.hidden = true; }, 5000);
+}
+
+// A small dialog used instead of the browser's plain popups
+function ask(title, { text = '', fields = [], ok = 'Confirm', danger = false } = {}) {
+  return new Promise((done) => {
+    const box = document.createElement('dialog');
+    box.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${text ? `<div class="muted">${esc(text)}</div>` : ''}
+      ${fields.map((f) => `<label class="field">${esc(f.label)}<input name="${f.name}" value="${esc(f.value ?? '')}" type="${f.type || 'text'}" ${f.type === 'number' ? `min="${f.min}" max="${f.max}" step="1" required` : ''}></label>`).join('')}
+      <div class="row" style="justify-content:flex-end"><button type="button" data-no>Cancel</button><button class="${danger ? 'btn-red' : 'btn-dark'}" value="ok">${esc(ok)}</button></div></form>`;
+    document.body.appendChild(box);
+    box.querySelector('[data-no]').onclick = () => box.close('');
+    box.onclose = () => { const data = box.returnValue === 'ok' ? Object.fromEntries(new FormData(box.querySelector('form'))) : null; box.remove(); done(data); };
+    box.showModal();
+  });
 }
 
 function status(org) {
@@ -67,8 +195,10 @@ function status(org) {
   const key = org.status !== 'active' ? 'suspended' : expired ? 'expired' : trial ? 'trial' : 'paid';
   return { key, trial, end, days };
 }
-const pill = (key) => `<span class="pill ${key === 'trial' ? 'trial' : key === 'paid' ? '' : 'bad'}">${{ trial: 'Trial', paid: 'Paid', expired: 'Expired', suspended: 'Suspended' }[key]}</span>`;
-
+const LABEL = { trial: 'Trial', paid: 'Paid', expired: 'Expired', suspended: 'Suspended' };
+const pill = (key) => `<span class="chip ${key}">${LABEL[key]}</span>`;
+const count = (key) => state.orgs.filter((o) => status(o).key === key).length;
+const share = (n) => state.orgs.length ? Math.round((n / state.orgs.length) * 100) : 0;
 const duplicates = (org) => state.orgs.filter((o) => o.id !== org.id && ['companyName', 'companyPhone', 'companyEmail'].some((f) => String(o[f]).trim().toLowerCase() === String(org[f]).trim().toLowerCase()));
 
 // Every change is saved together with its audit record (the server refuses it otherwise)
@@ -82,34 +212,35 @@ async function change(target, action, details, ref, data) {
 const changeOrg = (org, action, details, data) => change(org.id, action, `${org.companyName}: ${details}`, doc(db, 'organizations', org.id), data);
 
 const actions = {
-  activate(org) {
-    const months = Number(prompt('Activate or renew for how many months?', '1'));
+  async activate(org) {
+    const got = await ask(`Activate or renew ${org.companyName}`, { ok: 'Activate', fields: [{ name: 'months', label: 'For how many months?', value: 1, type: 'number', min: 1, max: 60 }, { name: 'note', label: 'Payment note (amount, method, reference). Saved in the audit log.' }] });
+    const months = Number(got?.months);
     if (!(months > 0 && months <= 60)) return;
-    const note = prompt('Payment note (amount, method, reference). Saved in the audit log.', '');
-    if (note === null) return;
     const s = status(org);
     const from = new Date(!s.trial && s.end > Date.now() ? s.end : Date.now());
     from.setMonth(from.getMonth() + Math.round(months));
-    changeOrg(org, 'activate subscription', `${months} month(s), until ${dateText(from)}. ${note}`, { subscriptionStatus: 'active', activatedAt: serverTimestamp(), subscriptionEndsAt: Timestamp.fromDate(from) });
+    changeOrg(org, 'activate subscription', `${months} month(s), until ${dateText(from)}. ${got.note}`, { subscriptionStatus: 'active', activatedAt: serverTimestamp(), subscriptionEndsAt: Timestamp.fromDate(from) });
   },
-  trial(org) {
-    const days = Number(prompt('Extend the trial by how many days?', '7'));
+  async trial(org) {
+    const got = await ask(`Extend the trial of ${org.companyName}`, { ok: 'Extend', fields: [{ name: 'days', label: 'By how many days?', value: 7, type: 'number', min: 1, max: 365 }] });
+    const days = Number(got?.days);
     if (!(days > 0 && days <= 365)) return;
     const s = status(org);
     const end = new Date((s.trial && s.end > Date.now() ? s.end : Date.now()) + days * DAY);
     changeOrg(org, 'extend trial', `${days} day(s), until ${dateText(end)}`, { subscriptionStatus: 'trial', trialEndsAt: Timestamp.fromDate(end) });
   },
-  suspend(org) {
-    if (confirm(`Suspend ${org.companyName}? They cannot open their data until you reactivate. Nothing is deleted.`)) changeOrg(org, 'suspend company', 'suspended', { status: 'suspended' });
+  async suspend(org) {
+    if (await ask(`Suspend ${org.companyName}?`, { text: 'They cannot open their data until you reactivate. Nothing is deleted.', ok: 'Suspend', danger: true })) changeOrg(org, 'suspend company', 'suspended', { status: 'suspended' });
   },
   reactivate(org) { changeOrg(org, 'reactivate company', 'active again', { status: 'active' }); },
-  limit(org) {
-    const value = prompt('Maximum employee phones / tablets for this company', org.employeeDeviceLimit);
-    if (value === null || !/^\d{1,5}$/.test(value.trim())) return;
+  async limit(org) {
+    const got = await ask('Device limit', { ok: 'Save', fields: [{ name: 'value', label: 'Maximum employee phones / tablets for this company', value: org.employeeDeviceLimit, type: 'number', min: 0, max: 99999 }] });
+    const value = got?.value.trim();
+    if (!got || !/^\d{1,5}$/.test(value)) return;
     changeOrg(org, 'change device limit', `${org.employeeDeviceLimit} → ${value}`, { employeeDeviceLimit: Number(value) });
   },
   async reset(org) {
-    if (!confirm(`Send a password reset email to ${org.adminEmail}?`)) return;
+    if (!await ask('Password reset', { text: `Send a password reset email to ${org.adminEmail}?`, ok: 'Send' })) return;
     try {
       await sendPasswordResetEmail(auth, org.adminEmail);
       await change(org.id, 'send password reset', org.adminEmail);
@@ -117,124 +248,290 @@ const actions = {
   }
 };
 
-function renderRows() {
-  const q = state.search.toLowerCase();
-  const list = state.orgs.filter((o) => [o.companyName, o.adminName, o.adminEmail, o.companyPhone, o.country].join(' ').toLowerCase().includes(q));
-  document.getElementById('rows').innerHTML = list.map((o) => {
-    const s = status(o);
-    return `<tr><td><b>${esc(o.companyName)}</b>${duplicates(o).length ? ' <span class="pill bad">possible duplicate</span>' : ''}</td><td>${esc(o.adminEmail)}</td><td>${pill(s.key)}</td><td>${s.days ?? '—'}</td><td>${esc(o.employeeCount ?? 0)}</td><td>${esc(o.employeeDeviceLimit)}</td><td>${dateText(o.lastActiveAt)}</td><td><button data-open="${esc(o.id)}">Open</button></td></tr>`;
-  }).join('') || '<tr><td colspan="8" class="muted">No companies found.</td></tr>';
-  document.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => { state.selected = b.dataset.open; renderDetail(); document.getElementById('detail').scrollIntoView({ behavior: 'smooth' }); }; });
-}
-
-function renderStats() {
-  const count = (key) => state.orgs.filter((o) => status(o).key === key).length;
-  const week = state.orgs.filter((o) => Date.now() - millis(o.lastActiveAt) < 7 * DAY).length;
-  const stats = [['Companies', state.orgs.length], ['Active trials', count('trial')], ['Paid', count('paid')], ['Expired', count('expired')], ['Suspended', count('suspended')], ['Company admins', state.orgs.length], ['Employees', state.orgs.reduce((n, o) => n + (Number(o.employeeCount) || 0), 0)], ['Active last 7 days', week]];
-  document.getElementById('stats').innerHTML = stats.map(([label, n]) => `<div class="card"><span class="muted">${label}</span><b>${n}</b></div>`).join('');
-}
-
-function renderDetail() {
-  const box = document.getElementById('detail');
-  const o = state.orgs.find((x) => x.id === state.selected);
-  box.hidden = !o;
-  if (!o) return;
-  const s = status(o);
-  const fields = [['Status', pill(s.key)], ['Trial started', dateText(o.trialStartedAt)], [s.trial ? 'Trial ends' : 'Paid until', `${dateText(s.end)} (${s.days ?? '—'} days left)`], ['Activated', dateText(o.activatedAt)], ['Admin', esc(o.adminName)], ['Admin email', esc(o.adminEmail)], ['Admin phone', esc(o.adminPhone || '—')], ['Company email', esc(o.companyEmail)], ['Company phone', esc(o.companyPhone)], ['Country', esc(o.country)], ['Address', esc(o.address)], ['Industry', esc(o.industry || '—')], ['Size', esc(o.companySize || '—')], ['Employees', esc(o.employeeCount ?? 0)], ['Device limit', esc(o.employeeDeviceLimit)], ['Company ID', `<code>${esc(o.id)}</code>`]];
-  const same = duplicates(o);
-  box.innerHTML = `<h2>${esc(o.companyName)}</h2>
-    <dl>${fields.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
-    ${same.length ? `<p class="pill bad">Same name, phone or email as: ${same.map((x) => esc(x.companyName)).join(', ')}</p>` : ''}
-    <div class="row">
-      <button class="primary" data-act="activate">Activate / renew</button>
-      <button data-act="trial">Extend trial</button>
-      <button data-act="limit">Device limit</button>
-      <button data-act="reset">Password reset email</button>
-      ${o.status === 'active' ? '<button class="danger" data-act="suspend">Suspend</button>' : '<button data-act="reactivate">Reactivate</button>'}
-    </div>`;
-  box.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => actions[b.dataset.act](o); });
-  box.insertAdjacentHTML('beforeend', '<h2 style="margin-top:16px">Employee phones</h2><div id="phones" class="muted">Loading…</div>');
-  showPhones(o);
-}
-
-async function showPhones(org) {
+async function loadPhones(id) {
   try {
-    const snap = await getDocs(collection(db, 'organizations', org.id, 'employeeDevices'));
-    const el = document.getElementById('phones');
-    if (!el || state.selected !== org.id) return;
-    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.status === 'approved');
-    el.innerHTML = `<p>${list.length} of ${esc(org.employeeDeviceLimit)} used</p>` + list.map((p) => `<div class="row" style="margin-bottom:6px"><span>${esc(p.deviceName)} · ${esc(p.platform)} · last seen ${dateText(p.lastSeenAt)}</span><button class="danger" data-phone="${esc(p.id)}">Remove</button></div>`).join('');
-    el.querySelectorAll('[data-phone]').forEach((b) => { b.onclick = () => revokePhone(org, b.dataset.phone); });
-  } catch (err) {
-    const el = document.getElementById('phones');
-    if (el) el.textContent = err.message;
-  }
+    const snap = await getDocs(collection(db, 'organizations', id, 'employeeDevices'));
+    state.phones[id] = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.status === 'approved');
+  } catch (err) { state.phones[id] = err.message; }
+  if (state.page === 'company' && state.selected === id) paint(false);
 }
 
 async function revokePhone(org, id) {
-  if (!confirm('Remove this phone? It loses access at once.')) return;
+  if (!await ask('Remove this phone?', { text: 'It loses access at once.', ok: 'Remove', danger: true })) return;
   const batch = writeBatch(db);
   const log = doc(collection(db, 'platformLogs'));
   batch.set(log, { actorUid: auth.currentUser.uid, actorEmail: auth.currentUser.email, at: serverTimestamp(), action: 'remove employee phone', target: org.id, details: `${org.companyName}: ${id}` });
   batch.update(doc(db, 'organizations', org.id, 'employeeDevices', id), { status: 'revoked', revokedAt: serverTimestamp(), lastLogId: log.id });
   batch.set(doc(db, 'organizations', org.id, 'counters', 'devices'), { approved: increment(-1), lastDeviceId: id }, { merge: true });
-  try { await batch.commit(); toast('Phone removed'); showPhones(org); } catch (err) { toast(err.message); }
+  try { await batch.commit(); toast('Phone removed'); loadPhones(org.id); } catch (err) { toast(err.message); }
 }
 
-function renderLogs() {
-  document.getElementById('logs').innerHTML = state.logs.map((l) => `<tr><td>${millis(l.at) ? new Date(millis(l.at)).toLocaleString('en-GB') : '…'}</td><td>${esc(l.actorEmail)}</td><td>${esc(l.action)}</td><td>${esc(l.details)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nothing yet.</td></tr>';
+/* ---------- building blocks ---------- */
+const ICONS = {
+  logo: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',
+  dashboard: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+  companies: '<path d="M4 21V5a1 1 0 011-1h9v17M14 9h5a1 1 0 011 1v11M3 21h18M8 8h2M8 12h2M8 16h2"/>',
+  company: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4.5-6 8-6s7 1.500 8 6"/>',
+  audit: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  theme: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.400 1.400M18.4 5.6L17 7M7 17l-1.400 1.400"/>',
+  out: '<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>'
+};
+const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+const NAV = [['dashboard', 'Dashboard'], ['companies', 'Companies'], ['company', 'Company profile'], ['audit', 'Audit log'], ['settings', 'Platform settings']];
+
+// Rolling digits: they start from the last value shown and roll to the new one
+function odo(key, value, pad = 2) {
+  const to = String(value).padStart(pad, '0');
+  const from = String(state.shown[key] ?? 0).padStart(to.length, '0').slice(-to.length);
+  state.shown[key] = value;
+  return `<span class="odo" aria-label="${esc(value)}">${[...to].map((d, i) => `<i aria-hidden="true" style="transform:translateY(-${from[i] * 1.1}em)" data-to="${d}">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<span>${n}</span>`).join('')}</i>`).join('')}</span>`;
+}
+const roll = () => requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll('.odo i').forEach((el) => { el.style.transform = `translateY(-${el.dataset.to * 1.1}em)`; })));
+const card = (i, html, cls = '') => `<section class="card ${cls}" data-a style="--i:${i}">${html}</section>`;
+const letters = (parts) => { let n = 0; return `<span class="letters" aria-hidden="true">${parts.map(([text, tag]) => { const inner = [...text].map((c) => `<span style="--n:${n++}">${esc(c)}</span>`).join(''); return tag ? `<${tag}>${inner}</${tag}>` : inner; }).join('')}</span>`; };
+const bars = (items) => { const max = Math.max(1, ...items.map((x) => x[1])); return `<div class="bars">${items.map(([label, n, now]) => `<div class="bar ${now ? 'now' : ''}"><span>${n}</span><div class="tube"><b style="--h:${(n / max) * 100}%"></b></div>${esc(label)}</div>`).join('')}</div>`; };
+const meter = (percent) => `<div class="meter"><b style="--w:${percent}%"></b></div>`;
+const note = (l) => { const org = state.orgs.find((o) => o.id === l.target); return `<div class="note">${org ? face(org) : '<span class="av c3">★</span>'}<div><strong class="clip">${esc(l.action)}</strong><span class="muted clip">${esc(l.details)}</span></div><span class="muted small">${timeText(l.at)}</span></div>`; };
+const matches = (l) => state.tab === 'all' || (state.tab === 'money' ? /subscription|trial/.test(l.action) : /phone|device/.test(l.action));
+
+/* ---------- pages ---------- */
+function weekPanel() {
+  const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - ((start.getDay() + 6) % 7) + state.week * 7);
+  const days = [0, 1, 2, 3, 4, 5, 6].map((n) => { const d = new Date(start); d.setDate(d.getDate() + n); return d; });
+  const today = new Date().toDateString();
+  const chosen = days.find((d) => d.toDateString() === state.day) || days.find((d) => d.toDateString() === today) || days[0];
+  const ending = (d) => state.orgs.filter((o) => new Date(status(o).end).toDateString() === d.toDateString());
+  return `<div class="head" style="margin:0"><h1 style="font-size:21px">${chosen.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h1><div class="row" style="gap:6px"><button data-week="-1" aria-label="Previous week">‹</button><button data-week="1" aria-label="Next week">›</button></div></div>
+    <div class="week">${days.map((d) => `<button data-day="${d.toDateString()}" class="${d === chosen ? 'on' : ''} ${ending(d).length ? 'has' : ''}">${d.toLocaleDateString('en-GB', { weekday: 'short' })}<strong>${d.getDate()}</strong><i></i></button>`).join('')}</div>
+    <div class="small muted">${ending(chosen).length ? 'Ends this day: ' + ending(chosen).map((o) => esc(o.companyName)).join(', ') : 'No trial or subscription ends this day.'}</div>`;
 }
 
-function renderSettings() {
+function dashboardPage() {
+  const orgs = state.orgs;
+  const employees = orgs.reduce((n, o) => n + (Number(o.employeeCount) || 0), 0);
+  const active = orgs.filter((o) => Date.now() - millis(o.lastActiveAt) < state.range * DAY).length;
+  const week = orgs.filter((o) => Date.now() - millis(o.lastActiveAt) < 7 * DAY).length;
+  const months = [3, 2, 1, 0].map((back) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - back); return [d.toLocaleDateString('en-GB', { month: 'short' }), orgs.filter((o) => { const c = new Date(millis(o.createdAt)); return c.getMonth() === d.getMonth() && c.getFullYear() === d.getFullYear(); }).length, back === 0]; });
+  const next = orgs.map((o) => ({ o, s: status(o) })).filter((x) => (x.s.key === 'trial' || x.s.key === 'paid') && x.s.end).sort((a, b) => a.s.end - b.s.end)[0];
+  const logs = state.logs.filter(matches).slice(0, 4);
+  return `<div class="cols"><div class="stack">
+    <section class="card hero" data-a style="--i:0"><div><h1 aria-label="All your companies together">${letters([['All your '], ['companies', 'em'], [' together']])}</h1>
+      <p>Activate subscriptions, extend trials and keep every company under control from one place.</p><button class="btn-peach" data-go="settings">＋ Platform settings</button></div>
+      <div class="side"><div class="faces">${orgs.slice(0, 4).map((o) => face(o)).join('')}</div><span class="chip"><span class="dot"></span>${week} active this week</span></div></section>
+    <div class="r3">
+      ${card(1, `<div class="head"><h2>Companies <span class="muted small">${orgs.length}</span></h2><button data-go="companies" aria-label="See all companies">→</button></div>
+        <div class="people">${orgs.slice(0, 8).map((o) => `<button class="person" data-open="${esc(o.id)}">${face(o)}<span>${esc(o.companyName)}</span></button>`).join('') || '<span class="muted">No companies yet.</span>'}</div>`)}
+      ${card(2, `<div class="head"><h2>Employees</h2></div><div class="big-num">${odo('employees', employees)}<small>in all companies</small></div>
+        <div style="margin-top:12px">${meter(share(count('paid')))}</div><div class="three"><span>● ${share(count('paid'))}% paid</span><span>● ${share(count('trial'))}% trial</span><span>● ${share(count('expired') + count('suspended'))}% locked</span></div>`, 'lift')}
+      ${card(3, `<div class="head"><h2>New sign-ups</h2></div>${bars(months)}`, 'lift')}
+    </div>
+    <div class="r2">
+      ${card(4, `<div class="head"><h2>Statistics</h2><span class="seg"><button data-range="7" class="${state.range === 7 ? 'on' : ''}">Weekly</button><button data-range="30" class="${state.range === 30 ? 'on' : ''}">Monthly</button></span></div>
+        <div class="big-num">${odo('active', active)}<small>of ${orgs.length} companies active</small></div><div class="stripes" style="margin-top:10px"><b style="--w:${share(active)}%"></b></div>
+        <div class="two"><div class="tile"><div class="big-num">${odo('paid', count('paid'))}</div><span class="muted small">Paid</span></div><div class="tile"><div class="big-num">${odo('trial', count('trial'))}</div><span class="muted small">Active trials</span></div></div>`)}
+      <div class="stack">
+        <div class="pillcard" data-a style="--i:5">${next ? `<button data-open="${esc(next.o.id)}">${face(next.o)}<span style="min-width:0;flex:1"><strong class="clip">${esc(next.o.companyName)}</strong><span class="muted small">Next to end · ${next.s.days} days left</span></span>›</button>` : '<button data-go="companies">No upcoming end dates</button>'}</div>
+        ${card(6, `<div class="pro"><div class="badge"><span>${odo('locked', count('expired') + count('suspended'))}</span><span class="small">Locked</span></div>
+          <div><h2 style="font-size:19px">Grow your platform</h2><p class="muted small">${count('expired')} expired and ${count('suspended')} suspended. New trials last ${esc(state.platform.trialDays ?? 30)} days.</p><button class="btn-mint" data-go="companies">Review companies</button></div></div>`, 'lift')}
+      </div>
+    </div></div>
+    <div class="stack" data-a style="--i:2">
+      <div>${weekPanel()}</div>
+      <div><div class="head" style="margin:0"><h2>Latest companies</h2></div><div class="scroller">${orgs.slice(0, 6).map((o) => `<button class="mini lift" data-open="${esc(o.id)}"><span class="thumb ${tone(o.id)}">${esc(initials(o.companyName))}<span class="chip ${status(o).key}">${LABEL[status(o).key]}</span></span><strong class="clip">${esc(o.companyName)}</strong><span class="muted clip">${dateText(o.createdAt)}</span></button>`).join('')}</div></div>
+      <div><div class="head" style="margin:0"><h2>Notifications</h2><button data-go="audit" class="small">All</button></div>
+        <div class="tabs">${[['all', 'Overview'], ['money', 'Subscriptions'], ['phones', 'Phones']].map(([k, v]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+        ${logs.map(note).join('') || '<p class="muted small">Nothing yet.</p>'}</div>
+    </div></div>`;
+}
+
+function companiesPage() {
+  return `<div class="head"><div data-a><h1 aria-label="Your companies">${letters([['Your companies']])}</h1><div class="muted small">Search, filter and open any registered company.</div></div>
+      <div class="row" data-a style="--i:1"><span class="seg" id="filters"></span><input id="search" type="search" aria-label="Search companies" placeholder="Search name, email, phone, country" value="${esc(state.search)}" style="min-width:250px;background:var(--card)"></div></div>
+    <div class="library"><div class="grid" id="grid"></div><aside class="card" id="collections" data-a style="--i:3"></aside></div>`;
+}
+function fillCompanies() {
+  document.getElementById('filters').innerHTML = ['all', 'trial', 'paid', 'expired', 'suspended'].map((k) => `<button data-filter="${k}" class="${state.filter === k ? 'on' : ''}">${LABEL[k] || 'All'}</button>`).join('');
+  const q = state.search.toLowerCase();
+  const list = state.orgs.filter((o) => (state.filter === 'all' || status(o).key === state.filter) && [o.companyName, o.adminName, o.adminEmail, o.companyPhone, o.country].join(' ').toLowerCase().includes(q));
+  document.getElementById('grid').innerHTML = list.map((o, i) => {
+    const s = status(o);
+    return `<button class="company lift" data-open="${esc(o.id)}" data-a style="--i:${Math.min(i, 10)}"><span class="thumb ${tone(o.id)}">${esc(initials(o.companyName))}<span class="chip ${s.key}">${LABEL[s.key]}</span></span>
+      <strong class="clip">${esc(o.companyName)}</strong><span class="muted small clip">${esc(o.adminEmail)}</span><span class="small">${s.days ?? '—'} days left · ${esc(o.employeeCount ?? 0)} employees</span><span class="muted small">Limit ${esc(o.employeeDeviceLimit)} · active ${dateText(o.lastActiveAt)}</span>${duplicates(o).length ? '<span><span class="chip expired">possible duplicate</span></span>' : ''}</button>`;
+  }).join('') || '<p class="muted">No companies found.</p>';
+  document.getElementById('collections').innerHTML = `<div class="head"><h2>By status</h2></div>${['paid', 'trial', 'expired', 'suspended'].map((k) => `<div style="margin-bottom:12px"><div class="row" style="justify-content:space-between;margin-bottom:5px">${pill(k)}<span class="muted small">${count(k)} ${count(k) === 1 ? 'company' : 'companies'}</span></div>${meter(share(count(k)))}</div>`).join('')}<div class="big-num">${odo('total', state.orgs.length, 1)}<small>companies in total</small></div>`;
+}
+
+function companyPage() {
+  const o = state.orgs.find((x) => x.id === state.selected) || state.orgs[0];
+  if (!o) return card(0, '<p class="muted">No company registered yet.</p>');
+  state.selected = o.id;
+  const s = status(o);
+  const phones = state.phones[o.id];
+  const list = Array.isArray(phones) ? phones : [];
+  const week = [6, 5, 4, 3, 2, 1, 0].map((back) => { const d = new Date(); d.setDate(d.getDate() - back); return [d.toLocaleDateString('en-GB', { weekday: 'short' }), list.filter((p) => new Date(millis(p.lastSeenAt)).toDateString() === d.toDateString()).length, back === 0]; });
+  const logs = state.logs.filter((l) => l.target === o.id).slice(0, 5);
+  const same = duplicates(o);
+  const fields = [['Status', pill(s.key)], ['Trial started', dateText(o.trialStartedAt)], [s.trial ? 'Trial ends' : 'Paid until', dateText(s.end)], ['Activated', dateText(o.activatedAt)], ['Admin', esc(o.adminName)], ['Admin email', esc(o.adminEmail)], ['Admin phone', esc(o.adminPhone || '—')], ['Company email', esc(o.companyEmail)], ['Company phone', esc(o.companyPhone)], ['Country', esc(o.country)], ['Address', esc(o.address)], ['Industry', esc(o.industry || '—')], ['Size', esc(o.companySize || '—')], ['Company ID', `<code>${esc(o.id)}</code>`]];
+  const stat = (i, label, value, hint) => card(i, `<div class="muted small">${label}</div><div class="big-num" style="font-size:28px">${value}</div><div class="muted small">${hint}</div>`, 'lift');
+  return `<div class="stack">
+    ${card(0, `<div class="banner"></div><div class="who">${face(o, 'big')}<div><h1>${esc(o.companyName)}</h1><div class="muted small">${esc(o.adminName)} · ${esc(o.adminEmail)} · ${esc(o.country)}</div></div>
+      <div class="actions">${pill(s.key)}<button class="btn-dark" data-act="activate">Activate / renew</button><button data-act="trial">Extend trial</button><button data-act="limit">Device limit</button><button data-act="reset">Password reset email</button>${o.status === 'active' ? '<button class="btn-red" data-act="suspend">Suspend</button>' : '<button class="btn-mint" data-act="reactivate">Reactivate</button>'}</div></div>`)}
+    <div class="r4">${stat(1, 'Days left', odo('days' + o.id, s.days ?? 0), s.trial ? 'of the free trial' : 'of the subscription')}${stat(2, 'Employees', odo('emp' + o.id, Number(o.employeeCount) || 0), 'added by the company')}${stat(3, 'Phones', odo('ph' + o.id, list.length), `of ${esc(o.employeeDeviceLimit)} allowed`)}${stat(4, 'Last active', o.lastActiveAt ? odo('ago' + o.id, Math.floor((Date.now() - millis(o.lastActiveAt)) / DAY), 1) : '—', o.lastActiveAt ? 'days ago' : 'never')}</div>
+    <div class="r2">
+      ${card(5, `<div class="head"><h2>About</h2></div>${same.length ? `<p><span class="chip expired">Same name, phone or email as: ${same.map((x) => esc(x.companyName)).join(', ')}</span></p>` : ''}<dl>${fields.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`)}
+      ${card(6, `<div class="head"><h2>Phones last seen this week</h2></div>${bars(week)}`)}
+      ${card(7, `<div class="head"><h2>Recent activity</h2></div>${logs.map(note).join('') || '<p class="muted">Nothing yet.</p>'}`)}
+      ${card(8, `<div class="head"><h2>Employee phones</h2></div>${typeof phones === 'string' ? esc(phones) : !phones ? '<p class="muted">Loading…</p>' : list.map((p) => `<div class="note"><div><strong class="clip">${esc(p.deviceName)}</strong><span class="muted clip">${esc(p.platform)} · last seen ${dateText(p.lastSeenAt)}</span></div><button class="btn-red" data-phone="${esc(p.id)}">Remove</button></div>`).join('') || '<p class="muted">No approved phones.</p>'}`)}
+    </div></div>`;
+}
+
+function auditPage() {
+  return `<div class="head" data-a><div><h1 aria-label="Audit log">${letters([['Audit log']])}</h1><div class="muted small">The latest 100 changes made by the platform owner.</div></div></div>
+    ${card(1, `<div class="scroll"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr></thead><tbody>${state.logs.map((l) => `<tr><td>${timeText(l.at)}</td><td>${esc(l.actorEmail)}</td><td><span class="chip">${esc(l.action)}</span></td><td>${esc(l.details)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`)}`;
+}
+
+function settingsPage() {
+  return `<div class="head" data-a><div><h1 aria-label="Platform settings">${letters([['Platform settings']])}</h1><div class="muted small">Signed in as ${esc(auth.currentUser.email)}</div></div></div>
+    ${card(1, `<form id="platform-form" class="stack" style="max-width:460px">
+      <label class="field">Trial days<input name="trialDays" type="number" min="1" max="365" required></label>
+      <label class="field">Default device limit<input name="deviceLimit" type="number" min="0" max="100000" required></label>
+      <label class="field">Contact shown on locked screen<input name="supportContact" maxlength="120" placeholder="phone or email"></label>
+      <label class="row"><input name="maintenance" type="checkbox"> Maintenance mode</label>
+      <div><button class="btn-dark">Save</button></div>
+      <p class="muted small" style="margin:0">Trial days and default limit apply to companies that register from now on.</p></form>`)}`;
+}
+function fillSettings() {
   const f = document.getElementById('platform-form');
-  if (f.contains(document.activeElement)) return;
+  if (!f || state.dirty) return;
   f.trialDays.value = state.platform.trialDays ?? 30;
   f.deviceLimit.value = state.platform.deviceLimit ?? 25;
   f.supportContact.value = state.platform.supportContact ?? '';
   f.maintenance.checked = Boolean(state.platform.maintenance);
 }
+async function saveSettings(e) {
+  e.preventDefault();
+  const f = e.target;
+  const data = { trialDays: Number(f.trialDays.value), deviceLimit: Number(f.deviceLimit.value), maintenance: f.maintenance.checked, supportContact: f.supportContact.value.trim(), updatedAt: serverTimestamp() };
+  if (data.maintenance && !await ask('Turn on maintenance mode?', { text: 'It closes the data of ALL registered companies.', ok: 'Continue', danger: true })) return;
+  if (await change('platform', 'change platform settings', `trial ${data.trialDays} days, limit ${data.deviceLimit}, maintenance ${data.maintenance ? 'on' : 'off'}`, doc(db, 'platform', 'settings'), data)) state.dirty = false;
+}
+
+/* ---------- drawing and navigation ---------- */
+const PAGES = { dashboard: dashboardPage, companies: companiesPage, company: companyPage, audit: auditPage, settings: settingsPage };
+
+// animate = true only when a page opens; live data updates redraw quietly
+function paint(animate) {
+  const view = document.getElementById('view');
+  if (!view) return;
+  view.classList.toggle('enter', animate);
+  if (state.page === 'settings') { if (animate) view.innerHTML = settingsPage(); fillSettings(); }
+  else if (state.page === 'companies') { if (animate) view.innerHTML = companiesPage(); fillCompanies(); }
+  else view.innerHTML = PAGES[state.page]();
+  wire(view);
+  roll();
+}
+
+function wire(view) {
+  const on = (selector, fn) => view.querySelectorAll(selector).forEach((el) => { el.onclick = () => fn(el); });
+  on('[data-open]', (el) => { state.selected = el.dataset.open; go('company'); });
+  on('[data-go]', (el) => go(el.dataset.go));
+  on('[data-range]', (el) => { state.range = Number(el.dataset.range); paint(false); });
+  on('[data-tab]', (el) => { state.tab = el.dataset.tab; paint(false); });
+  on('[data-day]', (el) => { state.day = el.dataset.day; paint(false); });
+  on('[data-week]', (el) => { state.week += Number(el.dataset.week); state.day = null; paint(false); });
+  on('[data-filter]', (el) => { state.filter = el.dataset.filter; view.classList.add('enter'); fillCompanies(); wire(view); roll(); });
+  on('[data-act]', (el) => actions[el.dataset.act](state.orgs.find((o) => o.id === state.selected)));
+  on('[data-phone]', (el) => revokePhone(state.orgs.find((o) => o.id === state.selected), el.dataset.phone));
+  const search = view.querySelector('#search');
+  if (search) search.oninput = () => { state.search = search.value; view.classList.remove('enter'); fillCompanies(); wire(view); roll(); };
+  const form = view.querySelector('#platform-form');
+  if (form) { form.oninput = () => { state.dirty = true; }; form.onsubmit = saveSettings; }
+}
+
+function moveIndicator() {
+  let target;
+  document.querySelectorAll('.rail [data-nav]').forEach((b) => { const onPage = b.dataset.nav === state.page; b.classList.toggle('on', onPage); if (onPage) { target = b; b.setAttribute('aria-current', 'page'); } else b.removeAttribute('aria-current'); });
+  const ind = document.querySelector('.ind');
+  if (!ind || !target) return;
+  ind.style.top = target.offsetTop + 'px';
+  ind.style.left = target.offsetLeft + 'px';
+}
+addEventListener('resize', moveIndicator);
+
+let leaving;
+function go(page) {
+  const view = document.getElementById('view');
+  state.page = page; state.dirty = false;
+  moveIndicator();
+  view.classList.add('leave');
+  clearTimeout(leaving);
+  leaving = setTimeout(() => {
+    view.classList.remove('leave');
+    paint(true);
+    scrollTo(0, 0);
+    if (page === 'company' && state.selected) loadPhones(state.selected);
+  }, 190);
+}
+
+/* ---------- opening animation ---------- */
+const openedAt = Date.now();
+function reveal(then) {
+  const splash = document.getElementById('splash');
+  if (!splash) return then();
+  if (splash.dataset.going) return;
+  splash.dataset.going = '1';
+  const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  setTimeout(() => {
+    splash.classList.add('fly');
+    setTimeout(() => {
+      then();
+      const size = Math.hypot(innerWidth, innerHeight);
+      const start = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - start) / (still ? 1 : 900));
+        const r = size * t * t * (3 - 2 * t);
+        const hole = `radial-gradient(circle at 49px 53px, transparent ${r}px, #000 ${r + 1}px)`;
+        splash.style.maskImage = splash.style.webkitMaskImage = hole;
+        if (t < 1) requestAnimationFrame(step); else splash.remove();
+      };
+      splash.style.pointerEvents = 'none';
+      requestAnimationFrame(step);
+    }, still ? 0 : 700);
+  }, still ? 0 : Math.max(0, 1500 - (Date.now() - openedAt)));
+}
 
 function renderDashboard() {
-  app.innerHTML = `
-    <div class="card row" style="justify-content:space-between"><h1>WorkTrack · Platform Owner</h1><div class="row"><span class="muted">${esc(auth.currentUser.email)}</span><button id="out">Sign out</button></div></div>
-    <div class="stats" id="stats"></div>
-    <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h2>Companies</h2><input id="search" type="search" placeholder="Search name, email, phone, country"></div>
-      <div class="scroll"><table><thead><tr><th>Company</th><th>Admin</th><th>Status</th><th>Days left</th><th>Employees</th><th>Device limit</th><th>Last active</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></div>
-    <div class="card" id="detail" hidden></div>
-    <div class="card"><h2>Platform settings</h2>
-      <form id="platform-form" class="row">
-        <label>Trial days <input name="trialDays" type="number" min="1" max="365" required style="width:90px"></label>
-        <label>Default device limit <input name="deviceLimit" type="number" min="0" max="100000" required style="width:100px"></label>
-        <label>Contact shown on locked screen <input name="supportContact" maxlength="120" placeholder="phone or email"></label>
-        <label><input name="maintenance" type="checkbox"> Maintenance mode</label>
-        <button class="primary">Save</button>
-      </form>
-      <p class="muted">Trial days and default limit apply to companies that register from now on.</p></div>
-    <div class="card"><h2>Audit log (latest 100)</h2><div class="scroll"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr></thead><tbody id="logs"></tbody></table></div></div>`;
+  document.body.classList.add('in');
+  app.innerHTML = `<div class="canvas"><nav class="rail" aria-label="Pages"><span class="logo">${icon('logo')}</span><span class="ind"></span>
+      ${NAV.map(([k, v]) => `<button data-nav="${k}" data-tip="${v}" aria-label="${v}">${icon(k)}</button>`).join('')}<span class="spacer"></span>
+      <button id="find" data-tip="Search" aria-label="Search">${icon('search')}</button><button id="theme" data-tip="Light / dark" aria-label="Light or dark mode">${icon('theme')}</button><button id="out" data-tip="Sign out" aria-label="Sign out">${icon('out')}</button></nav>
+    <main class="view" id="view"></main></div>`;
+  app.querySelectorAll('[data-nav]').forEach((b) => { b.onclick = () => go(b.dataset.nav); });
   document.getElementById('out').onclick = () => signOut(auth);
-  document.getElementById('search').oninput = (e) => { state.search = e.target.value; renderRows(); };
-  document.getElementById('platform-form').onsubmit = (e) => {
-    e.preventDefault();
-    const f = e.target;
-    const data = { trialDays: Number(f.trialDays.value), deviceLimit: Number(f.deviceLimit.value), maintenance: f.maintenance.checked, supportContact: f.supportContact.value.trim(), updatedAt: serverTimestamp() };
-    if (data.maintenance && !confirm('Maintenance mode closes the data of ALL registered companies. Continue?')) return;
-    change('platform', 'change platform settings', `trial ${data.trialDays} days, limit ${data.deviceLimit}, maintenance ${data.maintenance ? 'on' : 'off'}`, doc(db, 'platform', 'settings'), data);
+  document.getElementById('theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+  document.getElementById('find').onclick = () => { go('companies'); setTimeout(() => document.getElementById('search')?.focus(), 260); };
+
+  const show = () => { state.ready = true; moveIndicator(); paint(true); };
+  const arrived = (name) => {
+    state.got[name] = true;
+    if (state.ready) return paint(false);
+    if (state.got.orgs && state.got.logs && state.got.platform) reveal(show);
   };
-  const refresh = () => { renderStats(); renderRows(); renderDetail(); };
-  const fail = (err) => toast(err.code === 'permission-denied' ? 'Permission denied: publish the new firestore.rules in Firebase first.' : err.message);
-  state.unsubs = [
-    onSnapshot(collection(db, 'organizations'), (snap) => { state.orgs = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => millis(b.createdAt) - millis(a.createdAt)); refresh(); }, fail),
-    onSnapshot(query(collection(db, 'platformLogs'), orderBy('at', 'desc'), limit(100)), (snap) => { state.logs = snap.docs.map((d) => d.data()); renderLogs(); }, fail),
-    onSnapshot(doc(db, 'platform', 'settings'), (snap) => { state.platform = snap.data() || {}; renderSettings(); }, fail)
+  const fail = (err) => { toast(err.code === 'permission-denied' ? 'Permission denied: publish the new firestore.rules in Firebase first.' : err.message); if (!state.ready) reveal(show); };
+  unsubs = [
+    onSnapshot(collection(db, 'organizations'), (snap) => { state.orgs = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => millis(b.createdAt) - millis(a.createdAt)); arrived('orgs'); }, fail),
+    onSnapshot(query(collection(db, 'platformLogs'), orderBy('at', 'desc'), limit(100)), (snap) => { state.logs = snap.docs.map((d) => d.data()); arrived('logs'); }, fail),
+    onSnapshot(doc(db, 'platform', 'settings'), (snap) => { state.platform = snap.data() || {}; arrived('platform'); }, fail)
   ];
-  refresh(); renderLogs(); renderSettings();
 }
 
 function renderSignIn() {
-  app.innerHTML = `<div class="card" style="max-width:380px;width:100%;margin:40px auto"><h1>Platform Owner</h1>
-    <form id="f" style="display:grid;gap:8px;margin-top:12px">
-      <input name="email" type="email" placeholder="Email" required><input name="password" type="password" placeholder="Password" required>
-      <button class="primary">Sign in</button><button type="button" id="google">Sign in with Google</button><button type="button" id="forgot">Forgot password</button>
+  document.body.classList.remove('in');
+  app.innerHTML = `<div class="card gate"><h1>Platform Owner</h1><div class="muted small">WorkTrack control centre</div>
+    <form id="f"><input name="email" type="email" placeholder="Email" aria-label="Email" required><input name="password" type="password" placeholder="Password" aria-label="Password" required>
+      <button class="btn-dark">Sign in</button><button type="button" id="google">Sign in with Google</button><button type="button" id="forgot">Forgot password</button>
     </form></div>`;
   const f = document.getElementById('f');
   f.onsubmit = async (e) => { e.preventDefault(); try { await signInWithEmailAndPassword(auth, f.email.value.trim(), f.password.value); } catch (err) { toast(err.message); } };
@@ -246,24 +543,32 @@ function renderSignIn() {
 }
 
 function renderNotOwner(user) {
-  app.innerHTML = `<div class="card" style="max-width:480px;width:100%;margin:40px auto"><h1>Access denied</h1>
-    <p>${esc(user.email)} is not the Platform Owner.</p>
-    <p class="muted">If this is your account: copy this User UID, run the GitHub action <b>Set platform owner</b> with it, then sign out and in again.</p>
-    <p><code>${esc(user.uid)}</code></p>
-    ${user.emailVerified ? '' : '<p>Your email is not verified yet.</p><button id="verify">Send verification email</button> '}
-    <button id="out">Sign out</button></div>`;
+  document.body.classList.remove('in');
+  app.innerHTML = `<div class="card gate"><h1>Access denied</h1>
+    <div>${esc(user.email)} is not the Platform Owner.</div>
+    <div class="muted small">If this is your account: copy this User UID, run the GitHub action <b>Set platform owner</b> with it, then sign out and in again.</div>
+    <div><code>${esc(user.uid)}</code></div>
+    ${user.emailVerified ? '' : '<div>Your email is not verified yet.</div><button id="verify">Send verification email</button>'}
+    <button id="out" class="btn-dark">Sign out</button></div>`;
   document.getElementById('out').onclick = () => signOut(auth);
   const v = document.getElementById('verify');
   if (v) v.onclick = () => sendEmailVerification(user).then(() => toast('Sent. Open the link, then sign out and in.'), (err) => toast(err.message));
 }
 
+function setTheme(name) {
+  document.documentElement.dataset.theme = name;
+  try { localStorage.setItem('wt-owner-theme', name); } catch (e) { /* private window */ }
+}
+try { setTheme(localStorage.getItem('wt-owner-theme') || 'light'); } catch (e) { setTheme('light'); }
+
 onAuthStateChanged(auth, async (user) => {
-  state.unsubs.forEach((fn) => fn()); state.unsubs = []; state.orgs = []; state.logs = []; state.selected = null;
-  if (!user) return renderSignIn();
+  unsubs.forEach((fn) => fn()); unsubs = []; state = fresh();
+  document.querySelectorAll('dialog').forEach((d) => d.remove());
+  if (!user) return reveal(renderSignIn);
   try {
     const token = await user.getIdTokenResult(true);
-    if (token.claims.owner === true && user.emailVerified) renderDashboard(); else renderNotOwner(user);
-  } catch (err) { toast(err.message); renderNotOwner(user); }
+    if (token.claims.owner === true && user.emailVerified) renderDashboard(); else reveal(() => renderNotOwner(user));
+  } catch (err) { toast(err.message); reveal(() => renderNotOwner(user)); }
 });
 </script>
 </body>
