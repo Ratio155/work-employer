@@ -195,7 +195,7 @@ service cloud.firestore {
       }
 
       match /employees/{id} {
-        allow read: if isOwner() || companyOpen(orgId) || (isPhone(orgId) && phoneEmployee(orgId) == id && companyActive(orgId));
+        allow read: if companyOpen(orgId) || (isPhone(orgId) && phoneEmployee(orgId) == id && companyActive(orgId));
         allow write: if companyOpen(orgId);
       }
       match /attendance/{id} {

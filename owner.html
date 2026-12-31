@@ -166,7 +166,7 @@ const APP_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAMAAABl
 document.querySelector('#mark img')?.setAttribute('src', APP_ICON);
 const app = document.getElementById('app');
 const DAY = 86400000;
-const fresh = () => ({ emps: {}, pays: [], q: '', who: '', org: '', sub: '', span: 30, from: '', to: '', logLimit: 100, orgs: [], logs: [], platform: {}, selected: null, search: '', filter: 'all', range: 7, tab: 'all', day: null, week: 0, phones: {}, shown: {}, page: 'dashboard', got: {}, ready: false, dirty: false });
+const fresh = () => ({ pays: [], q: '', who: '', org: '', sub: '', span: 30, from: '', to: '', logLimit: 100, orgs: [], logs: [], platform: {}, selected: null, search: '', filter: 'all', range: 7, tab: 'all', day: null, week: 0, phones: {}, shown: {}, page: 'dashboard', got: {}, ready: false, dirty: false });
 let state = fresh();
 let unsubs = [];
 
@@ -493,7 +493,7 @@ function insights() {
     <div class="r2"><div class="card"><h2>Revenue, last 12 months (EGP)</h2>${bars(months)}</div><div class="card"><h2>Subscriptions</h2>${['paid', 'trial', 'expired', 'suspended'].map((k) => `<p>${pill(k)} ${count(k)}</p>${meter(share(count(k)))}`).join('')}</div></div></div>`;
 }
 
-const people = () => state.orgs.flatMap((o) => [{ o, name: o.adminName, email: o.adminEmail, phone: o.adminPhone, role: 'Admin', state: o.status !== 'active' ? 'blocked' : Date.now() - millis(o.lastActiveAt) > 30 * DAY ? 'inactive' : 'active', created: o.createdAt, seen: o.lastActiveAt }, ...(state.emps[o.id] || []).map((e) => { const d = (Array.isArray(state.phones[o.id]) ? state.phones[o.id] : []).filter((p) => p.employeeId === e.id); return { o, name: e.name, email: e.email, phone: e.phone, role: 'Employee', state: e.active === false ? 'inactive' : d.length && d.every((p) => p.status === 'revoked') ? 'blocked' : d.length ? 'active' : 'pending', created: e.createdAt, seen: d.sort((a, b) => millis(b.lastSeenAt) - millis(a.lastSeenAt))[0]?.lastSeenAt }; })]);
+const people = () => state.orgs.flatMap((o) => [{ o, name: o.adminName, email: o.adminEmail, phone: o.adminPhone, role: 'Admin', state: o.status !== 'active' ? 'blocked' : Date.now() - millis(o.lastActiveAt) > 30 * DAY ? 'inactive' : 'active', created: o.createdAt, seen: o.lastActiveAt }, ...(Array.isArray(state.phones[o.id]) ? state.phones[o.id] : []).map((p) => ({ o, name: p.deviceName, role: 'Employee phone', state: p.status === 'approved' ? 'active' : 'blocked', created: p.registeredAt, seen: p.lastSeenAt }))]);
 const found = (...v) => v.join(' ').toLowerCase().includes(state.q.toLowerCase());
 const results = {
   customers: () => table(['Name', 'Role', 'Email', 'Phone', 'Company', 'Status', 'Created', 'Last seen'], people().filter((p) => found(p.name, p.email, p.phone, p.o.companyName) && (!state.who || p.state === state.who) && (!state.org || p.o.id === state.org)).map((p) => [esc(p.name), p.role, esc(p.email || '—'), esc(p.phone || '—'), link(p.o), p.state, dateText(p.created), dateText(p.seen)])),
@@ -512,15 +512,7 @@ const extraPages = {
   notices: () => title('Notifications', '<button data-csv="orgs">Export companies</button>') + `<div class="card">${table(['Company', 'Ends', 'Reminder'], expiring().map(({ o, s }) => [link(o), `${s.days} days`, `<a href="mailto:${encodeURIComponent(o.adminEmail || '')}?subject=WorkTrack%20renewal&body=${encodeURIComponent(`Your WorkTrack access ends on ${dateText(s.end)}.`)}">Email reminder</a>`]))}</div>`,
   security: () => title('Security & access') + `<div class="card"><dl><dt>Owner</dt><dd>${esc(auth.currentUser.email)}</dd><dt>UID</dt><dd><code>${esc(auth.currentUser.uid)}</code></dd><dt>Access check</dt><dd>owner custom claim + verified email</dd><dt>Sensitive actions</dt><dd>Reason and recent sign-in required</dd></dl></div>`
 };
-async function loadEmployees(id) {
-  state.emps[id] = [];
-  try {
-    const snap = await getDocs(collection(db, 'organizations', id, 'employees'));
-    state.emps[id] = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
-    if (['customers', 'search'].includes(state.page)) paint(false);
-  } catch (err) { toast('Employees: ' + err.message); }
-}
-const loadAll = () => state.orgs.forEach((o) => { if (!state.emps[o.id] && state.page !== 'devices') loadEmployees(o.id); if (!state.phones[o.id]) { state.phones[o.id] = 'Loading'; loadPhones(o.id).then(() => { if (['customers', 'devices', 'search'].includes(state.page)) paint(false); }); } });
+const loadAll = () => state.orgs.forEach((o) => { if (!state.phones[o.id]) { state.phones[o.id] = 'Loading'; loadPhones(o.id).then(() => { if (['customers', 'devices', 'search'].includes(state.page)) paint(false); }); } });
 
 function wireExtra(view) {
   const list = () => { const el = view.querySelector('#out-list'); el.innerHTML = results[state.page](); el.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => { state.selected = b.dataset.open; go('company'); }; }); };
