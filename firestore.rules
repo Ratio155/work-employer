@@ -48,6 +48,16 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // ---------- employee Gmail -> company (only the owner of that verified address can look it up) ----------
+    match /loginEmails/{email}/companies/{orgId} {
+      allow read: if (verified() && request.auth.token.email.lower() == email) || companyOpen(orgId);
+      allow create, update: if companyOpen(orgId)
+        && request.resource.data.keys().hasOnly(['employeeId', 'companyName'])
+        && text(request.resource.data, 'companyName', 0, 120)
+        && get(/databases/$(database)/documents/organizations/$(orgId)/employees/$(request.resource.data.employeeId)).data.get('email', '').lower() == email;
+      allow delete: if companyOpen(orgId);
+    }
+
     // ---------- companies ----------
     function isCompanyAdmin(orgId) {
       return verified()
@@ -261,11 +271,35 @@ service cloud.firestore {
           || (companyOpen(orgId) && resource.data.status == 'approved' && request.resource.data.status == 'revoked'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'revokedAt'])
             && getAfter(counterPath(orgId)).data.lastDeviceId == deviceId)
+          // the employee logging out of their own phone: the place is freed in the same write
+          || (request.auth.uid == deviceId && resource.data.status == 'approved' && request.resource.data.status == 'revoked'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'revokedAt'])
+            && request.resource.data.revokedAt == request.time
+            && getAfter(counterPath(orgId)).data.lastDeviceId == deviceId
+            && getAfter(counterPath(orgId)).data.approved == get(counterPath(orgId)).data.approved - 1)
           || (isOwner() && resource.data.status == 'approved' && request.resource.data.status == 'revoked'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'revokedAt', 'lastLogId'])
             && getAfter(counterPath(orgId)).data.lastDeviceId == deviceId
             && logged(request.resource.data.lastLogId, orgId));
         allow delete: if false;
+      }
+
+      // An employee who proved their Gmail asks to use a phone; only the manager can approve
+      match /deviceRequests/{deviceId} {
+        allow get: if signedIn() && (request.auth.uid == deviceId || companyOpen(orgId));
+        allow list, delete: if companyOpen(orgId);
+        allow create: if verified() && companyActive(orgId)
+          && request.resource.data.keys().hasOnly(['employeeId', 'email', 'deviceName', 'platform', 'status', 'createdAt'])
+          && request.resource.data.email == request.auth.token.email.lower()
+          && get(/databases/$(database)/documents/organizations/$(orgId)/employees/$(request.resource.data.employeeId)).data.get('email', '').lower() == request.resource.data.email
+          && get(/databases/$(database)/documents/organizations/$(orgId)/employees/$(request.resource.data.employeeId)).data.get('active', true) != false
+          && text(request.resource.data, 'deviceName', 1, 60)
+          && text(request.resource.data, 'platform', 1, 30)
+          && request.resource.data.status == 'pending'
+          && request.resource.data.createdAt == request.time;
+        allow update: if companyOpen(orgId) && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'inviteCode', 'decidedAt'])
+          && request.resource.data.status in ['approved', 'rejected'];
       }
 
       // Employee self-registration: a link key made by the admin, then a request the admin approves
@@ -277,7 +311,10 @@ service cloud.firestore {
         allow get: if signedIn() && (request.auth.uid == applicantId || companyOpen(orgId));
         allow list, delete: if companyOpen(orgId);
         allow create: if signedIn() && request.auth.uid == applicantId && companyActive(orgId)
-          && request.resource.data.keys().hasOnly(['name', 'phone', 'email', 'jobTitle', 'key', 'status', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['name', 'phone', 'email', 'jobTitle', 'photo', 'key', 'status', 'createdAt'])
+          // optional small photo, stored as the picture itself
+          && (!('photo' in request.resource.data) || (request.resource.data.photo is string && request.resource.data.photo.size() <= 100000
+            && request.resource.data.photo.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')))
           && text(request.resource.data, 'name', 2, 120) && text(request.resource.data, 'phone', 5, 40)
           && text(request.resource.data, 'email', 0, 160) && text(request.resource.data, 'jobTitle', 0, 80)
           && exists(/databases/$(database)/documents/organizations/$(orgId)/joinKeys/$(request.resource.data.key))

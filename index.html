@@ -562,6 +562,7 @@
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import {
       initializeFirestore,
+      getFirestore,
       persistentLocalCache,
       persistentMultipleTabManager,
       doc,
@@ -631,6 +632,21 @@
         jobTitle: 'Job Title / Department',
         hourlyRate: 'Rate (rate × hours ÷ 26)',
         adminPwTitle: 'Admin password',
+        applyPhoto: 'Your photo (optional)',
+        applyPhotoBad: 'This file could not be used. Choose a normal photo.',
+        empGoogle: 'Employee? Sign in with your Gmail',
+        empNotFound: 'No employee has this Gmail. Ask your manager to add it to your profile.',
+        empPopup: 'Google sign-in did not open. Open this page in Chrome or Safari and try again.',
+        empWhich: 'Choose your company',
+        reqTitle: 'Waiting for your manager',
+        reqPending: 'Your request was sent. Keep this page open. It connects when your manager approves it.',
+        reqRejected: 'Your manager did not approve this phone.',
+        reqFailed: 'The request could not be sent. Ask your manager to check your profile and try again.',
+        reqCard: 'Sign-in requests',
+        reqNew: 'New sign-in request from an employee',
+        reqBack: 'Back to sign in',
+        phoneLogoutMsg: 'To sign in again, your manager must approve this phone again.',
+        applyGmail: 'Your Gmail (you will sign in with it)',
         chooseOnMap: 'Choose on the map',
         pickHelp: 'Tap the map on your workplace, then set the size of the area.',
         useThis: 'Use this place',
@@ -1047,6 +1063,21 @@
         jobTitle: 'المسمى الوظيفي / القسم',
         hourlyRate: 'السعر (السعر × الساعات ÷ ٢٦)',
         adminPwTitle: 'كلمة مرور المدير',
+        applyPhoto: 'صورتك (اختياري)',
+        applyPhotoBad: 'تعذر استخدام هذا الملف. اختر صورة عادية.',
+        empGoogle: 'موظف؟ سجّل الدخول ببريد Gmail',
+        empNotFound: 'لا يوجد موظف بهذا البريد. اطلب من مديرك إضافته إلى ملفك.',
+        empPopup: 'لم يفتح تسجيل دخول Google. افتح الصفحة في Chrome أو Safari وحاول مرة أخرى.',
+        empWhich: 'اختر شركتك',
+        reqTitle: 'بانتظار موافقة المدير',
+        reqPending: 'تم إرسال طلبك. اترك الصفحة مفتوحة، وستتصل تلقائياً عند موافقة المدير.',
+        reqRejected: 'لم يوافق المدير على هذا الهاتف.',
+        reqFailed: 'تعذر إرسال الطلب. اطلب من مديرك مراجعة ملفك ثم حاول مرة أخرى.',
+        reqCard: 'طلبات الدخول',
+        reqNew: 'طلب دخول جديد من موظف',
+        reqBack: 'العودة لتسجيل الدخول',
+        phoneLogoutMsg: 'لتسجيل الدخول مرة أخرى يجب أن يوافق المدير على هذا الهاتف من جديد.',
+        applyGmail: 'بريد Gmail الخاص بك (ستسجل الدخول به)',
         chooseOnMap: 'اختيار من الخريطة',
         pickHelp: 'اضغط على مكان العمل في الخريطة ثم حدد حجم المنطقة.',
         useThis: 'استخدم هذا المكان',
@@ -1493,7 +1524,7 @@
         soundEnabled: true, vibrationEnabled: true, showScanPhoto: true, autoLockMinutes: 3
       },
       settingsTab: 'company',
-      phones: [], applications: [], locations: [], live: [], myLocation: null, alerts: [], outsideSite: null, locDraft: {}, punching: false, phoneMode: false, enrolling: false,
+      phones: [], requests: [], applyPhoto: '', applications: [], locations: [], live: [], myLocation: null, alerts: [], outsideSite: null, locDraft: {}, punching: false, phoneMode: false, enrolling: false,
       orgId: null, org: null, access: null, platform: {}, regDraft: {}, regBusy: false,
       currentEmployee: null,
       empFilter: { search: '', status: 'all' },
@@ -1979,6 +2010,7 @@
       state.orgId = null;
       state.phones = [];
       state.applications = [];
+      state.requests = [];
       state.locations = [];
       state.live = [];
       state.myLocation = null;
@@ -2028,6 +2060,7 @@
       if (user.isAnonymous) {
         if (joinToken() && !stored(APPLY_ORG)) { state.role = 'join'; render(); return; }
         if (applyToken()) { state.role = 'apply'; render(); return; }
+        if (!stored(PHONE_KEY) && stored(REQ_ORG)) { subscribeRequest(user, stored(REQ_ORG)); return; }
         if (!stored(PHONE_KEY) && stored(APPLY_ORG)) { subscribeApplication(user, stored(APPLY_ORG)); return; }
         subscribePhone(user);
         return;
@@ -2087,10 +2120,15 @@
       const listen = listenInto(target);
       listen(publicDoc('settings', 'company'), onSettings, 'Settings');
       listen(publicDoc('settings', 'kiosk'), onSettings, 'Kiosk PIN');
-      listen(publicCol('employees'), (snap) => { state.employees = rows(snap).sort(byName); reportUsage(snap); render(); }, 'Employees');
+      listen(publicCol('employees'), (snap) => { state.employees = rows(snap).sort(byName); reportUsage(snap); syncLoginEmails(); render(); }, 'Employees');
       listen(publicCol('attendance'), (snap) => { state.attendance = rows(snap).sort(newestFirst); render(); }, 'Attendance');
       listen(publicCol('advances'), (snap) => { state.advances = rows(snap); render(); }, 'Advances');
       if (state.orgId) listen(publicCol('employeeDevices'), (snap) => { state.phones = rows(snap); render(); }, 'Phones');
+      if (state.orgId) listen(query(publicCol('deviceRequests'), where('status', '==', 'pending')), (snap) => {
+        const next = rows(snap);
+        if (next.some((r) => !state.requests.some((o) => o.id === r.id))) showToast(t('reqNew'), 'warning');
+        state.requests = next; render();
+      }, 'Sign-in requests');
       if (state.orgId) listen(publicCol('applications'), (snap) => { state.applications = rows(snap); render(); }, 'Applications');
       if (state.orgId) listen(publicCol('locations'), (snap) => { state.locations = rows(snap); render(); }, 'Locations');
       if (state.orgId) listen(publicCol('liveLocations'), (snap) => { state.live = rows(snap); render(); }, 'Live locations');
@@ -2131,6 +2169,7 @@
       const fd = new FormData(form);
       const get = (name) => String(fd.get(name) || '').trim();
       const data = { name: get('name'), phone: get('phone'), email: get('email').toLowerCase(), jobTitle: get('jobTitle') };
+      if (state.applyPhoto) data.photo = state.applyPhoto;
       if (data.name.length < 2 || data.phone.length < 5) { showToast(t('regIncomplete'), 'error'); return; }
       state.enrolling = true;
       form.querySelector('button[type=submit]').disabled = true;
@@ -2140,6 +2179,7 @@
         await cloudSet(doc(db, 'organizations', orgId, 'applications', user.uid), { ...data, key, status: 'pending', createdAt: serverTimestamp() });
         try { localStorage.setItem(APPLY_ORG, orgId); localStorage.removeItem(PHONE_KEY); } catch {}
         clearApply();
+        state.applyPhoto = '';
         state.enrolling = false;
         state.user = user;
         subscribeData();
@@ -2171,6 +2211,159 @@
       }, () => show('closed')));
     }
 
+    /* ---------- employee sign-in with Gmail ---------- */
+    const REQ_ORG = 'wt-request-org';
+    // A second, separate sign-in only proves the Gmail address. The phone itself keeps its own identity.
+    const employeeApp = initializeApp(firebaseConfig, 'employee');
+    const employeeAuth = getAuth(employeeApp);
+    const employeeDb = getFirestore(employeeApp);
+    const emailKey = (value) => String(value || '').trim().toLowerCase();
+
+    // Lets an employee's Gmail find the company. Written once per sign-in for each employee with an email.
+    const syncedEmails = new Set();
+    function syncLoginEmails() {
+      if (!state.orgId) return;
+      const companyName = String(state.settings.companyName || state.org?.companyName || '').slice(0, 120);
+      state.employees.forEach((e) => {
+        const email = emailKey(e.email);
+        const mark = `${state.orgId}|${e.id}|${email}`;
+        if (!email.includes('@') || email.includes('/') || e.active === false || syncedEmails.has(mark)) return;
+        syncedEmails.add(mark);
+        cloudSet(doc(db, 'loginEmails', email, 'companies', state.orgId), { employeeId: e.id, companyName })
+          .catch((err) => { syncedEmails.delete(mark); console.warn('Login email', err); });
+      });
+    }
+
+    function chooseCompany(list) {
+      return new Promise((done) => {
+        const box = document.createElement('div');
+        box.className = 'fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60';
+        box.innerHTML = `<div class="glass-strong rounded-3xl max-w-sm w-full p-6 space-y-3 text-center">
+          <h3 class="text-lg font-bold text-white">${escapeHtml(t('empWhich'))}</h3>
+          ${list.map((c, i) => `<button data-i="${i}" class="w-full py-2.5 rounded-xl bg-white/10 text-sm font-bold">${escapeHtml(c.companyName || c.id)}</button>`).join('')}
+          <button data-i="-1" class="text-xs text-slate-300 underline">${escapeHtml(t('cancel'))}</button></div>`;
+        document.body.appendChild(box);
+        box.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => { box.remove(); done(list[Number(b.dataset.i)] || null); }; });
+      });
+    }
+
+    async function employeeSignIn() {
+      if (state.enrolling) return;
+      let google;
+      try {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        // must be the first thing after the tap, or Safari blocks the window
+        google = (await signInWithPopup(employeeAuth, provider)).user;
+      } catch (err) {
+        console.warn('Employee sign-in', err);
+        if (!['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(err.code)) showToast(t('empPopup'), 'error');
+        return;
+      }
+      state.enrolling = true;
+      try {
+        const email = emailKey(google.email);
+        const found = (await getDocs(collection(employeeDb, 'loginEmails', email, 'companies'))).docs.map((d) => ({ id: d.id, ...d.data() }));
+        const company = found.length > 1 ? await chooseCompany(found) : found[0];
+        if (!company) {
+          if (!found.length) showToast(t('empNotFound'), 'error');
+          return;
+        }
+        // every new request gets a fresh phone identity, so an old removed one can never come back by itself
+        if (auth.currentUser) { clearSubscriptions(); await signOut(auth); }
+        const { user } = await signInAnonymously(auth);
+        const platform = devicePlatform();
+        await cloudSet(doc(employeeDb, 'organizations', company.id, 'deviceRequests', user.uid), {
+          employeeId: company.employeeId, email, platform, status: 'pending', createdAt: serverTimestamp(),
+          deviceName: `${String(google.displayName || email.split('@')[0]).slice(0, 40)} phone`
+        });
+        try { localStorage.setItem(REQ_ORG, company.id); localStorage.removeItem(PHONE_KEY); localStorage.removeItem(APPLY_ORG); } catch {}
+        clearJoin();
+        clearApply();
+      } catch (err) {
+        console.error('Device request', err);
+        showToast(t(['auth/admin-restricted-operation', 'auth/operation-not-allowed'].includes(err.code) ? 'phoneDisabled' : 'reqFailed'), 'error');
+      } finally {
+        await signOut(employeeAuth).catch(() => {});
+        state.enrolling = false;
+        state.user = auth.currentUser;
+        if (state.user) subscribeData(); else { state.role = 'guest'; render(); }
+      }
+    }
+
+    // The phone waits here; when the manager approves, it connects by itself
+    function subscribeRequest(user, orgId) {
+      let connecting = false;
+      const show = (status) => { state.applyStatus = status; state.role = 'applyStatus'; render(); };
+      show('pending');
+      state.unsubs.push(onSnapshot(doc(db, 'organizations', orgId, 'deviceRequests', user.uid), (snap) => {
+        const request = snap.data();
+        if (request?.status === 'approved' && request.inviteCode) {
+          if (connecting) return;
+          connecting = true;
+          try { sessionStorage.setItem(JOIN_KEY, `${orgId}.${request.inviteCode}`); } catch {}
+          show('connecting');
+          enrollPhone(request.deviceName, true);
+          return;
+        }
+        show(request ? request.status : 'rejected');
+      }, () => show('rejected')));
+    }
+
+    async function leaveRequest() {
+      try { localStorage.removeItem(REQ_ORG); localStorage.removeItem(APPLY_ORG); } catch {}
+      clearSubscriptions();
+      await signOut(auth);
+    }
+
+    // Logging out removes this phone, so coming back needs the manager again
+    async function logoutPhone() {
+      const user = auth.currentUser;
+      if (!user || !navigator.onLine) { showToast(t('waitUpload'), 'warning'); return; }
+      try {
+        await stopSharing();
+        const batch = writeBatch(db);
+        batch.update(publicDoc('employeeDevices', user.uid), { status: 'revoked', revokedAt: serverTimestamp() });
+        batch.set(publicDoc('counters', 'devices'), { approved: increment(-1), lastDeviceId: user.uid }, { merge: true });
+        clearSubscriptions();
+        await batch.commit();
+        try { localStorage.removeItem(PHONE_KEY); } catch {}
+        await signOut(auth);
+      } catch (err) {
+        showToast(err.message, 'error');
+        subscribeData();
+      }
+    }
+
+    // One phone per employee: approving a new one removes the old one
+    async function approveRequest(id) {
+      const request = state.requests.find((r) => r.id === id);
+      if (!request) return;
+      const others = approvedPhones().filter((p) => p.employeeId !== request.employeeId);
+      if (others.length >= (state.org?.employeeDeviceLimit ?? 0)) { showToast(t('limitReached'), 'error'); return; }
+      try {
+        for (const old of approvedPhones().filter((p) => p.employeeId === request.employeeId)) await revokePhone(old.id);
+        const code = randomCode();
+        const batch = writeBatch(db);
+        batch.set(publicDoc('invitations', code), { employeeId: request.employeeId, expiresAt: new Date(Date.now() + 6 * 86400000), usedBy: null, createdAt: serverTimestamp() });
+        batch.update(publicDoc('deviceRequests', id), { status: 'approved', inviteCode: code, decidedAt: serverTimestamp() });
+        await batch.commit();
+        showToast(t('approved'), 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    function bindEmployeeSignIn() {
+      document.querySelectorAll('.emp-google').forEach((b) => { b.onclick = employeeSignIn; });
+      const cancel = document.getElementById('req-cancel');
+      if (cancel) cancel.onclick = leaveRequest;
+      document.querySelectorAll('[data-req-ok]').forEach((b) => { b.onclick = () => approveRequest(b.dataset.reqOk); });
+      document.querySelectorAll('[data-req-no]').forEach((b) => {
+        b.onclick = () => cloudUpdate(publicDoc('deviceRequests', b.dataset.reqNo), { status: 'rejected', decidedAt: serverTimestamp() }).catch((err) => showToast(err.message, 'error'));
+      });
+    }
+
     function renderApplyView() {
       const signedIn = state.user && !state.user.isAnonymous;
       const field = (name, label, type, required, max) => `<div>
@@ -2183,9 +2376,19 @@
             <h2 class="text-xl font-extrabold text-white text-center">${escapeHtml(t('applyTitle'))}</h2>
             ${signedIn ? `<p class="text-sm text-slate-300 text-center">${escapeHtml(t('joinSignedIn'))}</p>` : `
               <form id="apply-form" class="space-y-3">
+                <div class="flex items-center gap-3">
+                  <div id="apply-photo-preview" class="shrink-0">${renderAvatar(state.applyPhoto, '?', 'w-20 h-20 text-xl')}</div>
+                  <div class="space-y-2">
+                    <div class="text-xs font-semibold text-slate-300">${escapeHtml(t('applyPhoto'))}</div>
+                    <div class="flex flex-wrap gap-2">
+                      <label class="cursor-pointer px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-xs font-semibold">${escapeHtml(t('uploadPhoto'))}<input id="apply-photo" type="file" accept="image/*" class="hidden" /></label>
+                      <button type="button" id="apply-photo-remove" class="px-3 py-1.5 rounded-xl bg-white/10 text-xs font-medium">${escapeHtml(t('removePhoto'))}</button>
+                    </div>
+                  </div>
+                </div>
                 ${field('name', 'fullName', 'text', true, 120)}
                 ${field('phone', 'phone', 'tel', true, 40)}
-                ${field('email', 'email', 'email', false, 160)}
+                ${field('email', 'applyGmail', 'email', true, 160)}
                 ${field('jobTitle', 'jobTitle', 'text', false, 80)}
                 <label class="flex items-start gap-2 text-xs text-slate-300"><input type="checkbox" required class="mt-0.5" /><span>${escapeHtml(t('applyConsent'))} <a href="terms.html" target="_blank" class="text-emerald-300 underline">${escapeHtml(t('regTermsLink'))}</a></span></label>
                 <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-500 text-white font-bold text-sm">${escapeHtml(t('applySend'))}</button>
@@ -2199,16 +2402,40 @@
     }
 
     function renderApplyStatusView() {
-      const key = { pending: 'applyPending', rejected: 'applyRejected', approved: 'applyApproved', connecting: 'connecting', closed: 'phoneOffHelp' }[state.applyStatus] || 'applyPending';
+      const request = !stored(PHONE_KEY) && Boolean(stored(REQ_ORG));
+      const requestKey = { pending: 'reqPending', rejected: 'reqRejected', connecting: 'connecting' }[state.applyStatus] || 'reqPending';
+      const key = request ? requestKey : { pending: 'applyPending', rejected: 'applyRejected', approved: 'applyApproved', connecting: 'connecting', closed: 'phoneOffHelp' }[state.applyStatus] || 'applyPending';
       return `
         <div class="min-h-screen flex items-center justify-center p-4">
           <div class="glass-strong rounded-[2rem] max-w-md w-full p-7 space-y-4 text-center">
-            <h2 class="text-xl font-extrabold text-amber-300">${escapeHtml(t('applyTitle'))}</h2>
+            <h2 class="text-xl font-extrabold text-amber-300">${escapeHtml(t(request ? 'reqTitle' : 'applyTitle'))}</h2>
             <p class="text-sm text-slate-300 leading-relaxed">${escapeHtml(t(key))}</p>
-            <button id="lang-btn" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('langToggle'))}</button>
+            <div class="flex justify-center gap-3">
+              <button id="lang-btn" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('langToggle'))}</button>
+              <button id="req-cancel" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('reqBack'))}</button>
+            </div>
           </div>
         </div>`;
     }
+
+    function renderRequestsCard() {
+      if (!state.requests.length) return '';
+      return `
+        <div class="glass rounded-3xl p-4 space-y-3 border-amber-400/40">
+          <h3 class="font-bold text-sm">${escapeHtml(t('reqCard'))} (${state.requests.length})</h3>
+          ${state.requests.map((r) => `
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="min-w-0"><b>${escapeHtml(state.employees.find((e) => e.id === r.employeeId)?.name || '—')}</b> · ${escapeHtml(r.deviceName)} (${escapeHtml(r.platform)}) · <span dir="ltr">${escapeHtml(r.email)}</span></span>
+              <span class="flex gap-2">
+                <button data-req-ok="${escapeHtml(r.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-300 font-bold">${escapeHtml(t('approve'))}</button>
+                <button data-req-no="${escapeHtml(r.id)}" class="px-3 py-1.5 rounded-lg bg-rose-500/15 text-rose-300 font-semibold">${escapeHtml(t('reject'))}</button>
+              </span>
+            </div>`).join('')}
+        </div>`;
+    }
+
+    // only a picture stored inside the request is accepted, never a web link
+    const photoOf = (a) => String(a.photo || '').startsWith('data:image/jpeg;base64,') ? a.photo : '';
 
     function renderApplicationsCard() {
       if (!state.orgId) return '';
@@ -2225,7 +2452,8 @@
           </div>
           ${pending.map((a) => `
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span class="min-w-0"><b>${escapeHtml(a.name)}</b> · <span dir="ltr">${escapeHtml(a.phone)}</span>${a.email ? ` · ${escapeHtml(a.email)}` : ''}${a.jobTitle ? ` · ${escapeHtml(a.jobTitle)}` : ''}
+              ${renderAvatar(photoOf(a), a.name, 'w-12 h-12 text-sm')}
+              <span class="min-w-0 flex-1"><b>${escapeHtml(a.name)}</b> · <span dir="ltr">${escapeHtml(a.phone)}</span>${a.email ? ` · ${escapeHtml(a.email)}` : ''}${a.jobTitle ? ` · ${escapeHtml(a.jobTitle)}` : ''}
                 ${state.employees.some((e) => same(a, e)) || pending.some((b) => b.id !== a.id && same(a, b)) ? `<b class="text-rose-300"> · ${escapeHtml(t('duplicate'))}</b>` : ''}</span>
               <span class="flex gap-2">
                 <button data-approve="${escapeHtml(a.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-300 font-bold">${escapeHtml(t('approve'))}</button>
@@ -2288,6 +2516,7 @@
         <div class="fixed inset-0 bg-slate-950/75 flex items-center justify-center p-4">
           <form id="approve-form" class="glass-strong rounded-3xl max-w-md w-full p-6 space-y-3">
             <h3 class="text-lg font-bold">${escapeHtml(t('approve'))} · ${escapeHtml(a.name)}</h3>
+            ${photoOf(a) ? `<div class="flex justify-center">${renderAvatar(photoOf(a), a.name, 'w-28 h-28 text-2xl')}</div>` : ''}
             <div>
               <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('hourlyRate'))} (${escapeHtml(state.settings.currency)})</label>
               <input name="hourlyRate" type="number" min="0" step="0.5" required class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
@@ -2311,7 +2540,7 @@
           await cloudSet(ref, {
             name: a.name, email: a.email || '', phone: a.phone, jobTitle: a.jobTitle || '',
             department: String(fd.get('department') || ''), shiftId: String(fd.get('shiftId') || ''), locationId: String(fd.get('locationId') || ''),
-            hourlyRate: Number(fd.get('hourlyRate')) || 0, maxAdvance: null, active: true, photoDataUrl: '',
+            hourlyRate: Number(fd.get('hourlyRate')) || 0, maxAdvance: null, active: true, photoDataUrl: photoOf(a),
             qrToken: generateQrToken(), createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: state.user?.uid || ''
           });
           const batch = writeBatch(db);
@@ -2783,7 +3012,7 @@
         });
         batch.set(doc(db, 'organizations', orgId, 'counters', 'devices'), { approved: increment(1), lastDeviceId: user.uid }, { merge: true });
         await batch.commit();
-        try { localStorage.setItem(PHONE_KEY, orgId); localStorage.removeItem(APPLY_ORG); } catch {}
+        try { localStorage.setItem(PHONE_KEY, orgId); localStorage.removeItem(APPLY_ORG); localStorage.removeItem(REQ_ORG); } catch {}
         clearJoin();
         state.enrolling = false;
         state.user = user;
@@ -2870,6 +3099,7 @@
           <div class="glass-strong rounded-[2rem] max-w-md w-full p-7 space-y-4 text-center">
             <h2 class="text-xl font-extrabold text-amber-300">${escapeHtml(t('phoneOffTitle'))}</h2>
             <p class="text-sm text-slate-300 leading-relaxed">${escapeHtml(t('phoneOffHelp'))}</p>
+            <button type="button" class="emp-google w-full py-2.5 rounded-xl bg-emerald-500 text-white text-sm font-bold">${escapeHtml(t('empGoogle'))}</button>
             <div class="flex justify-center gap-3">
               <button id="lang-btn" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('langToggle'))}</button>
               <button id="device-retry" class="px-4 py-2 rounded-xl bg-emerald-500 text-white text-xs font-bold">${escapeHtml(t('retry'))}</button>
@@ -4065,6 +4295,7 @@
                   <button id="auth-forgot-link" class="text-xs text-emerald-300 hover:text-emerald-200 font-medium">${escapeHtml(t('forgotPassword'))}</button>
                 </div>
               ` : ''}
+              <button type="button" class="emp-google w-full py-2.5 rounded-xl bg-emerald-500 text-white text-sm font-bold">${escapeHtml(t('empGoogle'))}</button>
               <button type="button" class="reg-start w-full py-2.5 rounded-xl border border-emerald-400/50 text-emerald-300 text-sm font-bold">${escapeHtml(t('regStart'))}</button>
             `}
           </div>
@@ -4088,6 +4319,7 @@
                 <button id="verify-btn" class="px-4 py-2 rounded-xl bg-emerald-500 text-white text-xs font-semibold">${escapeHtml(t('verifyDone'))}</button>
                 <button id="resend-btn" class="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold">${escapeHtml(t('verifyResend'))}</button>
               </div>` : ''}
+            <button type="button" class="emp-google w-full py-2.5 rounded-xl bg-emerald-500 text-white text-sm font-bold">${escapeHtml(t('empGoogle'))}</button>
             <button type="button" class="reg-start text-xs font-bold text-emerald-300 underline">${escapeHtml(t('regStart'))}</button>
             <div class="flex justify-center gap-3">
               <span class="sync-badge text-[11px] font-semibold text-slate-300 no-print">${escapeHtml(syncText())}</span>
@@ -4324,6 +4556,7 @@
             </button>
           </div>
 
+          ${renderRequestsCard()}
           ${renderApplicationsCard()}
           ${renderTeamLocations()}
           ${renderPhonesCard()}
@@ -5402,7 +5635,7 @@
               <span class="sync-badge text-[11px] font-semibold text-slate-300 no-print">${escapeHtml(syncText())}</span>
               <button type="button" class="theme-btn px-3 py-1.5 rounded-full bg-white/10 text-sm no-print" title="${escapeHtml(t('themeToggle'))}" aria-label="${escapeHtml(t('themeToggle'))}"></button>
               <button id="lang-btn" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-bold">${escapeHtml(t('langToggle'))}</button>
-              <button id="logout-btn" ${state.phoneMode ? 'hidden' : ''} class="p-2 rounded-xl bg-rose-500/15 text-rose-300 hover:bg-rose-500/25" title="${escapeHtml(t('logout'))}">${ICONS.logout}</button>
+              <button id="logout-btn" class="p-2 rounded-xl bg-rose-500/15 text-rose-300 hover:bg-rose-500/25" title="${escapeHtml(t('logout'))}">${ICONS.logout}</button>
             </div>
           </header>
 
@@ -5578,6 +5811,10 @@
 
       const logoutBtn = document.getElementById('logout-btn');
       if (logoutBtn) logoutBtn.onclick = async () => {
+        if (state.phoneMode && state.role === 'employee') {
+          showConfirmModal({ title: t('logout'), message: t('phoneLogoutMsg'), confirmText: t('logout'), danger: true, onConfirm: logoutPhone });
+          return;
+        }
         if (hasPending()) { showToast(t('waitUpload'), 'warning'); return; }
         try { localStorage.removeItem(`wt-offline-${auth.currentUser.uid}`); } catch {}
         await stopKioskScanner();
@@ -5585,6 +5822,17 @@
         await signOut(auth);
       };
 
+      const applyPhoto = document.getElementById('apply-photo');
+      if (applyPhoto) {
+        const preview = () => { document.getElementById('apply-photo-preview').innerHTML = renderAvatar(state.applyPhoto, '?', 'w-20 h-20 text-xl'); };
+        applyPhoto.onchange = async () => {
+          const file = applyPhoto.files?.[0];
+          if (!file) return;
+          try { state.applyPhoto = await compressImageFile(file, 240, 0.8); preview(); } catch { showToast(t('applyPhotoBad'), 'error'); }
+          applyPhoto.value = '';
+        };
+        document.getElementById('apply-photo-remove').onclick = () => { state.applyPhoto = ''; preview(); };
+      }
       const applyForm = document.getElementById('apply-form');
       if (applyForm) applyForm.onsubmit = (e) => { e.preventDefault(); submitApplication(applyForm); };
       const applyCancel = document.getElementById('apply-cancel');
@@ -5593,6 +5841,7 @@
         if (state.user) subscribeData(); else { state.role = 'guest'; render(); }
       };
       bindApplications();
+      bindEmployeeSignIn();
       bindGroups();
       bindLocations();
       document.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => openMap(b.dataset.map); });
