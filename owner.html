@@ -127,7 +127,7 @@ dialog form{display:grid;gap:12px}
 @keyframes pulse{50%{opacity:.35;transform:scale(1.5)}}
 @media(max-width:1080px){.cols,.library{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:800px){.r3,.r2{grid-template-columns:minmax(0,1fr)}.r4{grid-template-columns:1fr 1fr}}
-@media(max-width:640px){
+@media(max-width:0px){
  body{padding:0}.canvas{border-radius:0;padding:12px 12px 90px;min-height:100vh}
  .rail{top:auto;left:10px;right:10px;bottom:10px;width:auto;height:54px;flex-direction:row;justify-content:space-around;padding:0 6px;gap:0}
  .rail .logo,.rail .spacer,.rail button::after,.ind::after{display:none}.ind{left:0}
@@ -135,6 +135,16 @@ dialog form{display:grid;gap:12px}
  #splash.fly #mark{opacity:0}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
+.rail{width:216px;border-radius:22px;align-items:stretch;padding:14px 10px;overflow-y:auto;gap:2px}
+.rail .logo{margin:0 6px 6px;flex:none}.ind,.rail button::after,#menu{display:none!important}
+.rail button{width:100%;height:36px;display:flex;justify-content:flex-start;gap:10px;padding:0 9px;border-radius:12px}
+.rail button:hover{transform:none}.rail button.on{background:var(--mint)}.rail small{color:#6f948b;padding:10px 9px 2px;font-size:11px}
+.canvas{padding-left:254px}.slim .rail{width:58px}.slim .rail span,.slim .rail small{display:none}.slim.canvas{padding-left:96px}
+select{font:inherit;color:inherit;background:var(--card);border:0;border-radius:12px;padding:8px}
+.crumb{margin-bottom:8px}.crumb button{background:none;padding:0;color:var(--teal)}
+@media(max-width:800px){#menu{display:block!important;position:sticky;top:8px;z-index:19;margin-bottom:8px}.canvas,.slim.canvas{padding:12px}
+.rail{left:0;top:0;bottom:0;height:auto;width:230px!important;border-radius:0 22px 22px 0;flex-direction:column;justify-content:flex-start;right:auto;translate:-105% 0;transition:translate .25s}
+.open .rail{translate:0}.rail .logo{display:block}.slim .rail span,.slim .rail small{display:block}}
 </style>
 </head>
 <body>
@@ -143,8 +153,8 @@ dialog form{display:grid;gap:12px}
 <div id="msg" role="status" hidden></div>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, sendPasswordResetEmail, sendEmailVerification, signOut } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
-import { getFirestore, doc, collection, getDocs, increment, onSnapshot, query, orderBy, limit, writeBatch, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, sendPasswordResetEmail, sendEmailVerification, reauthenticateWithCredential, reauthenticateWithPopup, EmailAuthProvider, signOut } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+import { getFirestore, doc, collection, getDocs, addDoc, runTransaction, increment, onSnapshot, query, orderBy, limit, writeBatch, serverTimestamp, Timestamp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
 const fbApp = initializeApp({
   apiKey: 'AIzaSyDb_ZQ7-z11Z5Wec4Fa04B7kNkTgb6o7bM', authDomain: 'work-employer.firebaseapp.com',
@@ -156,7 +166,7 @@ const APP_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAMAAABl
 document.querySelector('#mark img')?.setAttribute('src', APP_ICON);
 const app = document.getElementById('app');
 const DAY = 86400000;
-const fresh = () => ({ orgs: [], logs: [], platform: {}, selected: null, search: '', filter: 'all', range: 7, tab: 'all', day: null, week: 0, phones: {}, shown: {}, page: 'dashboard', got: {}, ready: false, dirty: false });
+const fresh = () => ({ emps: {}, pays: [], q: '', who: '', org: '', sub: '', span: 30, from: '', to: '', logLimit: 100, orgs: [], logs: [], platform: {}, selected: null, search: '', filter: 'all', range: 7, tab: 'all', day: null, week: 0, phones: {}, shown: {}, page: 'dashboard', got: {}, ready: false, dirty: false });
 let state = fresh();
 let unsubs = [];
 
@@ -202,7 +212,8 @@ const LABEL = { trial: 'Trial', paid: 'Paid', expired: 'Expired', suspended: 'Su
 const pill = (key) => `<span class="chip ${key}">${LABEL[key]}</span>`;
 const count = (key) => state.orgs.filter((o) => status(o).key === key).length;
 const share = (n) => state.orgs.length ? Math.round((n / state.orgs.length) * 100) : 0;
-const duplicates = (org) => state.orgs.filter((o) => o.id !== org.id && ['companyName', 'companyPhone', 'companyEmail'].some((f) => String(o[f]).trim().toLowerCase() === String(org[f]).trim().toLowerCase()));
+const norm = (f, v) => f === 'companyPhone' ? String(v ?? '').replace(/\D/g, '').replace(/^(0020|20|0)/, '') : String(v ?? '').trim().toLowerCase();
+const duplicates = (org) => state.orgs.filter((o) => o.id !== org.id && ['companyName', 'companyPhone', 'companyEmail'].some((f) => norm(f, org[f]) && norm(f, o[f]) === norm(f, org[f])));
 
 // Every change is saved together with its audit record (the server refuses it otherwise)
 async function change(target, action, details, ref, data) {
@@ -216,13 +227,24 @@ const changeOrg = (org, action, details, data) => change(org.id, action, `${org.
 
 const actions = {
   async activate(org) {
-    const got = await ask(`Activate or renew ${org.companyName}`, { ok: 'Activate', fields: [{ name: 'months', label: 'For how many months?', value: 1, type: 'number', min: 1, max: 60 }, { name: 'note', label: 'Payment note (amount, method, reference). Saved in the audit log.' }] });
-    const months = Number(got?.months);
+    const got = await ask(`Activate or renew ${org.companyName}`, { ok: 'Activate', fields: [{ name: 'months', label: 'Months', value: 1, type: 'number', min: 1, max: 60 }, { name: 'plan', label: `Plan (${plans().map((p) => p[0]).join(', ')})`, value: plans()[0][0] }, { name: 'amount', label: 'Amount paid (EGP)', value: 0, type: 'number', min: 0, max: 10000000 }, { name: 'method', label: 'Payment method' }, { name: 'reference', label: 'Payment reference' }] });
+    const months = Math.round(Number(got?.months));
     if (!(months > 0 && months <= 60)) return;
     const s = status(org);
     const from = new Date(!s.trial && s.end > Date.now() ? s.end : Date.now());
-    from.setMonth(from.getMonth() + Math.round(months));
-    changeOrg(org, 'activate subscription', `${months} month(s), until ${dateText(from)}. ${got.note}`, { subscriptionStatus: 'active', activatedAt: serverTimestamp(), subscriptionEndsAt: Timestamp.fromDate(from) });
+    const to = new Date(from); to.setMonth(to.getMonth() + months);
+    const ok = await changeOrg(org, 'activate subscription', `${got.plan}, ${months} month(s), ${got.amount} EGP ${got.method} ${got.reference}, until ${dateText(s.end)} → ${dateText(to)}`, { subscriptionStatus: 'active', activatedAt: serverTimestamp(), subscriptionEndsAt: Timestamp.fromDate(to) });
+    if (ok) try { await addDoc(collection(db, 'platformPayments'), { orgId: org.id, orgName: org.companyName, plan: got.plan, months, amount: Number(got.amount) || 0, method: got.method, reference: got.reference, by: auth.currentUser.email, from: Timestamp.fromDate(from), to: Timestamp.fromDate(to), at: serverTimestamp() }); } catch (err) { toast('Activated, but payment not recorded: ' + err.message); }
+  },
+  async edit(org) {
+    const keys = ['companyName', 'companyEmail', 'companyPhone', 'country', 'address', 'industry', 'adminName', 'adminPhone'];
+    const got = await ask('Edit company', { ok: 'Save', fields: [...keys.map((k) => ({ name: k, label: k.replace(/([A-Z])/g, ' $1').toLowerCase(), value: org[k] ?? '' })), { name: 'reason', label: 'Reason for change' }] });
+    if (!got) return;
+    const data = {}, diff = [];
+    keys.forEach((k) => { const v = got[k].trim(); if (v !== String(org[k] ?? '')) { data[k] = v; diff.push(`${k}: ${org[k] ?? ''} → ${v}`); } });
+    if (!diff.length) return;
+    if (data.companyName === '' || (data.companyEmail && !/^\S+@\S+\.\S+$/.test(data.companyEmail))) return toast('Check the company name and email.');
+    changeOrg(org, 'edit company', `${diff.join('; ')} | Reason: ${got.reason}`, data);
   },
   async trial(org) {
     const got = await ask(`Extend the trial of ${org.companyName}`, { ok: 'Extend', fields: [{ name: 'days', label: 'By how many days?', value: 7, type: 'number', min: 1, max: 365 }] });
@@ -233,7 +255,10 @@ const actions = {
     changeOrg(org, 'extend trial', `${days} day(s), until ${dateText(end)}`, { subscriptionStatus: 'trial', trialEndsAt: Timestamp.fromDate(end) });
   },
   async suspend(org) {
-    if (await ask(`Suspend ${org.companyName}?`, { text: 'They cannot open their data until you reactivate. Nothing is deleted.', ok: 'Suspend', danger: true })) changeOrg(org, 'suspend company', 'suspended', { status: 'suspended' });
+    const got = await ask(`Suspend ${org.companyName}?`, { text: 'They cannot open their data until you reactivate. Nothing is deleted.', ok: 'Suspend', danger: true, fields: [{ name: 'reason', label: 'Reason' }] });
+    if (!got) return;
+    if (!got.reason.trim()) return toast('A reason is required.');
+    if (await recentAuth()) changeOrg(org, 'suspend company', `${org.status} → suspended | Reason: ${got.reason}`, { status: 'suspended' });
   },
   reactivate(org) { changeOrg(org, 'reactivate company', 'active again', { status: 'active' }); },
   async limit(org) {
@@ -254,19 +279,40 @@ const actions = {
 async function loadPhones(id) {
   try {
     const snap = await getDocs(collection(db, 'organizations', id, 'employeeDevices'));
-    state.phones[id] = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.status === 'approved');
+    state.phones[id] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   } catch (err) { state.phones[id] = err.message; }
   if (state.page === 'company' && state.selected === id) paint(false);
 }
 
 async function revokePhone(org, id) {
-  if (!await ask('Remove this phone?', { text: 'It loses access at once.', ok: 'Remove', danger: true })) return;
-  const batch = writeBatch(db);
+  const got = await ask('Remove this phone?', { text: 'It loses access at once.', ok: 'Remove', danger: true, fields: [{ name: 'reason', label: 'Reason' }] });
+  if (!got) return;
+  if (!got.reason.trim()) return toast('A reason is required.');
+  if (!await recentAuth()) return;
   const log = doc(collection(db, 'platformLogs'));
-  batch.set(log, { actorUid: auth.currentUser.uid, actorEmail: auth.currentUser.email, at: serverTimestamp(), action: 'remove employee phone', target: org.id, details: `${org.companyName}: ${id}` });
-  batch.update(doc(db, 'organizations', org.id, 'employeeDevices', id), { status: 'revoked', revokedAt: serverTimestamp(), lastLogId: log.id });
-  batch.set(doc(db, 'organizations', org.id, 'counters', 'devices'), { approved: increment(-1), lastDeviceId: id }, { merge: true });
-  try { await batch.commit(); toast('Phone removed'); loadPhones(org.id); } catch (err) { toast(err.message); }
+  const ref = doc(db, 'organizations', org.id, 'employeeDevices', id);
+  try {
+    await runTransaction(db, async (tx) => {
+      if ((await tx.get(ref)).data()?.status !== 'approved') throw new Error('This phone is already removed.');
+      tx.set(log, { actorUid: auth.currentUser.uid, actorEmail: auth.currentUser.email, at: serverTimestamp(), action: 'remove employee phone', target: org.id, details: `${org.companyName}: ${id} | approved → revoked | Reason: ${got.reason}` });
+      tx.update(ref, { status: 'revoked', revokedAt: serverTimestamp(), lastLogId: log.id });
+      tx.set(doc(db, 'organizations', org.id, 'counters', 'devices'), { approved: increment(-1), lastDeviceId: id }, { merge: true });
+    });
+    toast('Phone removed'); loadPhones(org.id);
+  } catch (err) { toast(err.message); }
+}
+
+async function recentAuth() {
+  const t = await auth.currentUser.getIdTokenResult();
+  if (Date.now() - new Date(t.authTime).getTime() < 15 * 60000) return true;
+  try {
+    if (auth.currentUser.providerData.some((p) => p.providerId === 'password')) {
+      const got = await ask('Confirm it is you', { fields: [{ name: 'password', label: 'Password', type: 'password' }] });
+      if (!got) return false;
+      await reauthenticateWithCredential(auth.currentUser, EmailAuthProvider.credential(auth.currentUser.email, got.password));
+    } else await reauthenticateWithPopup(auth.currentUser, new GoogleAuthProvider());
+    return true;
+  } catch (err) { toast(err.message); return false; }
 }
 
 /* ---------- building blocks ---------- */
@@ -318,7 +364,7 @@ function dashboardPage() {
   const months = [3, 2, 1, 0].map((back) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - back); return [d.toLocaleDateString('en-GB', { month: 'short' }), orgs.filter((o) => { const c = new Date(millis(o.createdAt)); return c.getMonth() === d.getMonth() && c.getFullYear() === d.getFullYear(); }).length, back === 0]; });
   const next = orgs.map((o) => ({ o, s: status(o) })).filter((x) => (x.s.key === 'trial' || x.s.key === 'paid') && x.s.end).sort((a, b) => a.s.end - b.s.end)[0];
   const logs = state.logs.filter(matches).slice(0, 4);
-  return `<div class="cols"><div class="stack">
+  return insights() + `<div class="cols"><div class="stack">
     <section class="card hero" data-a style="--i:0"><div><h1 aria-label="All your companies together">${letters([['All your '], ['companies', 'em'], [' together']])}</h1>
       <p>Activate subscriptions, extend trials and keep every company under control from one place.</p><button class="btn-peach" data-go="settings">＋ Platform settings</button></div>
       <div class="side"><div class="faces">${orgs.slice(0, 4).map((o) => face(o)).join('')}</div><span class="chip"><span class="dot"></span>${week} active this week</span></div></section>
@@ -371,26 +417,28 @@ function companyPage() {
   state.selected = o.id;
   const s = status(o);
   const phones = state.phones[o.id];
-  const list = Array.isArray(phones) ? phones : [];
+  const all = Array.isArray(phones) ? phones : [];
+  const list = all.filter((p) => p.status === 'approved');
   const week = [6, 5, 4, 3, 2, 1, 0].map((back) => { const d = new Date(); d.setDate(d.getDate() - back); return [d.toLocaleDateString('en-GB', { weekday: 'short' }), list.filter((p) => new Date(millis(p.lastSeenAt)).toDateString() === d.toDateString()).length, back === 0]; });
-  const logs = state.logs.filter((l) => l.target === o.id).slice(0, 5);
+  const logs = state.logs.filter((l) => l.target === o.id);
+  const events = [...logs.map((l) => [millis(l.at), l.action, l.details]), [millis(o.createdAt), 'registered', ''], ...all.map((p) => [millis(p.registeredAt), 'device registered', p.deviceName])].filter((e) => e[0]).sort((a, b) => b[0] - a[0]);
   const same = duplicates(o);
   const fields = [['Status', pill(s.key)], ['Trial started', dateText(o.trialStartedAt)], [s.trial ? 'Trial ends' : 'Paid until', dateText(s.end)], ['Activated', dateText(o.activatedAt)], ['Admin', esc(o.adminName)], ['Admin email', esc(o.adminEmail)], ['Admin phone', esc(o.adminPhone || '—')], ['Company email', esc(o.companyEmail)], ['Company phone', esc(o.companyPhone)], ['Country', esc(o.country)], ['Address', esc(o.address)], ['Industry', esc(o.industry || '—')], ['Size', esc(o.companySize || '—')], ['Company ID', `<code>${esc(o.id)}</code>`]];
   const stat = (i, label, value, hint) => card(i, `<div class="muted small">${label}</div><div class="big-num" style="font-size:28px">${value}</div><div class="muted small">${hint}</div>`, 'lift');
-  return `<div class="stack">
+  return `<div class="crumb small"><button data-go="companies">Companies</button> / ${esc(o.companyName)}</div><div class="stack">
     ${card(0, `<div class="banner"></div><div class="who">${face(o, 'big')}<div><h1>${esc(o.companyName)}</h1><div class="muted small">${esc(o.adminName)} · ${esc(o.adminEmail)} · ${esc(o.country)}</div></div>
-      <div class="actions">${pill(s.key)}<button class="btn-dark" data-act="activate">Activate / renew</button><button data-act="trial">Extend trial</button><button data-act="limit">Device limit</button><button data-act="reset">Password reset email</button>${o.status === 'active' ? '<button class="btn-red" data-act="suspend">Suspend</button>' : '<button class="btn-mint" data-act="reactivate">Reactivate</button>'}</div></div>`)}
+      <div class="actions">${pill(s.key)}<button class="btn-dark" data-act="activate">Activate / renew</button><button data-act="trial">Extend trial</button><button data-act="edit">Edit info</button><button data-act="limit">Device limit</button><button data-act="reset">Password reset email</button>${o.status === 'active' ? '<button class="btn-red" data-act="suspend">Suspend</button>' : '<button class="btn-mint" data-act="reactivate">Reactivate</button>'}</div></div>`)}
     <div class="r4">${stat(1, 'Days left', odo('days' + o.id, s.days ?? 0), s.trial ? 'of the free trial' : 'of the subscription')}${stat(2, 'Employees', odo('emp' + o.id, Number(o.employeeCount) || 0), 'added by the company')}${stat(3, 'Phones', odo('ph' + o.id, list.length), `of ${esc(o.employeeDeviceLimit)} allowed`)}${stat(4, 'Last active', o.lastActiveAt ? odo('ago' + o.id, Math.floor((Date.now() - millis(o.lastActiveAt)) / DAY), 1) : '—', o.lastActiveAt ? 'days ago' : 'never')}</div>
     <div class="r2">
       ${card(5, `<div class="head"><h2>About</h2></div>${same.length ? `<p><span class="chip expired">Same name, phone or email as: ${same.map((x) => esc(x.companyName)).join(', ')}</span></p>` : ''}<dl>${fields.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`)}
       ${card(6, `<div class="head"><h2>Phones last seen this week</h2></div>${bars(week)}`)}
-      ${card(7, `<div class="head"><h2>Recent activity</h2></div>${logs.map(note).join('') || '<p class="muted">Nothing yet.</p>'}`)}
-      ${card(8, `<div class="head"><h2>Employee phones</h2></div>${typeof phones === 'string' ? esc(phones) : !phones ? '<p class="muted">Loading…</p>' : list.map((p) => `<div class="note"><div><strong class="clip">${esc(p.deviceName)}</strong><span class="muted clip">${esc(p.platform)} · last seen ${dateText(p.lastSeenAt)}</span></div><button class="btn-red" data-phone="${esc(p.id)}">Remove</button></div>`).join('') || '<p class="muted">No approved phones.</p>'}`)}
-    </div></div>`;
+      ${card(7, `<div class="head"><h2>Activity timeline</h2></div>${table(['When', 'Event', 'Details'], events.map((e) => [timeText(e[0]), esc(e[1]), esc(e[2])]))}`)}
+      ${card(8, `<div class="head"><h2>Employee phones</h2></div>${typeof phones === 'string' ? esc(phones) : !phones ? '<p class="muted">Loading…</p>' : all.map((p) => `<div class="note"><div><strong class="clip">${esc(p.deviceName)}</strong><span class="muted clip">${esc(p.platform)} · last seen ${dateText(p.lastSeenAt)}</span><span class="muted small clip">ID ${esc(p.id)} · ${esc(p.status)} · registered ${dateText(p.registeredAt)}${p.revokedAt ? ' · revoked ' + dateText(p.revokedAt) : ''}</span></div>${p.status === 'approved' ? `<button class="btn-red" data-phone="${esc(p.id)}">Remove</button>` : ''}</div>`).join('') || '<p class="muted">No approved phones.</p>'}`)}
+    </div>${card(9, `<div class="head"><h2>Subscription history</h2></div>${payTable(state.pays.filter((p) => p.orgId === o.id))}`)}</div>`;
 }
 
 function auditPage() {
-  return `<div class="head" data-a><div><h1 aria-label="Audit log">${letters([['Audit log']])}</h1><div class="muted small">The latest 100 changes made by the platform owner.</div></div></div>
+  return `<div class="head" data-a><div><h1 aria-label="Audit log">${letters([['Audit log']])}</h1><div class="muted small">Changes made by the platform owner.</div></div><button data-more>Load older</button></div>
     ${card(1, `<div class="scroll"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr></thead><tbody>${state.logs.map((l) => `<tr><td>${timeText(l.at)}</td><td>${esc(l.actorEmail)}</td><td><span class="chip">${esc(l.action)}</span></td><td>${esc(l.details)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`)}`;
 }
 
@@ -420,6 +468,75 @@ async function saveSettings(e) {
   if (await change('platform', 'change platform settings', `trial ${data.trialDays} days, limit ${data.deviceLimit}, maintenance ${data.maintenance ? 'on' : 'off'}`, doc(db, 'platform', 'settings'), data)) state.dirty = false;
 }
 
+
+/* ---------- business modules ---------- */
+const plans = () => String(state.platform.plans || 'Starter:10, Professional:50, Business:150, Enterprise:Custom').split(',').map((x) => x.trim().split(':'));
+const money = (n) => Math.round(n).toLocaleString('en-GB') + ' EGP';
+const table = (heads, rows) => rows.length ? `<div class="scroll"><table><thead><tr>${heads.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nothing to show yet.</p>';
+const link = (o) => o ? `<button data-open="${esc(o.id)}">${esc(o.companyName)}</button>` : '—';
+const payTable = (list) => table(['Date', 'Company', 'Plan', 'Amount', 'Method / reference', 'Period', 'By'], list.map((p) => [dateText(p.at), esc(p.orgName), esc(p.plan), money(p.amount), esc(`${p.method} ${p.reference}`), `${dateText(p.from)} – ${dateText(p.to)}`, esc(p.by)]));
+const title = (t, extra = '') => `<div class="head"><h1>${t}</h1><div class="row">${extra}</div></div>`;
+const expiring = () => state.orgs.map((o) => ({ o, s: status(o) })).filter((x) => ['paid', 'trial'].includes(x.s.key) && x.s.end && x.s.days <= 14).sort((a, b) => a.s.end - b.s.end);
+
+function insights() {
+  const now = Date.now();
+  const from = state.from ? new Date(state.from).getTime() : now - state.span * DAY;
+  const to = state.to ? new Date(state.to).getTime() + DAY : now;
+  const inRange = (v) => millis(v) >= from && millis(v) <= to;
+  const mrr = state.pays.filter((p) => millis(p.from) <= now && millis(p.to) > now).reduce((n, p) => n + p.amount / p.months, 0);
+  const converted = state.orgs.filter((o) => o.activatedAt);
+  const lost = converted.filter((o) => ['expired', 'suspended'].includes(status(o).key)).length;
+  const kpis = [['Total companies', state.orgs.length], ['Active companies', count('paid') + count('trial')], ['MRR', money(mrr)], ['ARR', money(mrr * 12)], ['Churned (of ever paid)', converted.length ? Math.round(lost / converted.length * 100) + '%' : '—'], ['Trial conversion', share(converted.length) + '%'], ['New registrations', state.orgs.filter((o) => inRange(o.createdAt)).length], ['Revenue in period', money(state.pays.filter((p) => inRange(p.at)).reduce((n, p) => n + p.amount, 0))], ['Ending within 14 days', expiring().length]];
+  const months = [...Array(12)].map((_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 11 + i); return [d.toLocaleDateString('en-GB', { month: 'narrow' }), state.pays.filter((p) => { const x = new Date(millis(p.at)); return x.getMonth() === d.getMonth() && x.getFullYear() === d.getFullYear(); }).reduce((n, p) => n + p.amount, 0), i === 11]; });
+  return `<div class="stack" style="margin-bottom:12px"><div class="row"><span class="seg">${[7, 30, 90, 365].map((d) => `<button data-span="${d}" class="${!state.from && state.span === d ? 'on' : ''}">${d === 365 ? '12 months' : d + ' days'}</button>`).join('')}</span><label>From <input type="date" data-set="from" value="${state.from || ''}"></label><label>To <input type="date" data-set="to" value="${state.to || ''}"></label></div>
+    <div class="r4">${kpis.map(([k, v]) => `<div class="card"><div class="muted small">${k}</div><h2 style="font-size:22px">${v}</h2></div>`).join('')}</div>
+    <div class="r2"><div class="card"><h2>Revenue, last 12 months (EGP)</h2>${bars(months)}</div><div class="card"><h2>Subscriptions</h2>${['paid', 'trial', 'expired', 'suspended'].map((k) => `<p>${pill(k)} ${count(k)}</p>${meter(share(count(k)))}`).join('')}</div></div></div>`;
+}
+
+const people = () => state.orgs.flatMap((o) => [{ o, name: o.adminName, email: o.adminEmail, phone: o.adminPhone, role: 'Admin', state: o.status !== 'active' ? 'blocked' : Date.now() - millis(o.lastActiveAt) > 30 * DAY ? 'inactive' : 'active', created: o.createdAt, seen: o.lastActiveAt }, ...(state.emps[o.id] || []).map((e) => { const d = (Array.isArray(state.phones[o.id]) ? state.phones[o.id] : []).filter((p) => p.employeeId === e.id); return { o, name: e.name, email: e.email, phone: e.phone, role: 'Employee', state: e.active === false ? 'inactive' : d.length && d.every((p) => p.status === 'revoked') ? 'blocked' : d.length ? 'active' : 'pending', created: e.createdAt, seen: d.sort((a, b) => millis(b.lastSeenAt) - millis(a.lastSeenAt))[0]?.lastSeenAt }; })]);
+const found = (...v) => v.join(' ').toLowerCase().includes(state.q.toLowerCase());
+const results = {
+  customers: () => table(['Name', 'Role', 'Email', 'Phone', 'Company', 'Status', 'Created', 'Last seen'], people().filter((p) => found(p.name, p.email, p.phone, p.o.companyName) && (!state.who || p.state === state.who) && (!state.org || p.o.id === state.org)).map((p) => [esc(p.name), p.role, esc(p.email || '—'), esc(p.phone || '—'), link(p.o), p.state, dateText(p.created), dateText(p.seen)])),
+  search: () => `<h2>Companies</h2>${table(['Company', 'Email'], state.orgs.filter((o) => state.q && found(o.companyName, o.companyEmail, o.companyPhone, o.id)).map((o) => [link(o), esc(o.companyEmail)]))}<h2>Users</h2>${table(['Name', 'Company'], people().filter((p) => state.q && found(p.name, p.email, p.phone)).map((p) => [esc(p.name), link(p.o)]))}<h2>Payments</h2>${payTable(state.pays.filter((p) => state.q && found(p.orgName, p.reference, p.plan)))}`
+};
+const finder = () => `<input type="search" data-q aria-label="Search" placeholder="Name, email, phone, company, reference" value="${esc(state.q)}">`;
+const pick = (key, label, list) => `<select data-set="${key}" aria-label="${label}"><option value="">${label}</option>${list.map(([v, t]) => `<option value="${esc(v)}" ${state[key] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+const csv = (rows) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv' })); a.download = 'worktrack.csv'; a.click(); };
+
+const extraPages = {
+  customers: () => title('Customers / Users', finder() + pick('who', 'All statuses', ['active', 'inactive', 'blocked', 'pending'].map((x) => [x, x])) + pick('org', 'All companies', state.orgs.map((o) => [o.id, o.companyName]))) + `<div class="card" id="out-list">${results.customers()}</div>`,
+  search: () => title('Search', finder()) + `<div class="card" id="out-list">${results.search()}</div>`,
+  devices: () => title('Devices') + `<div class="card">${table(['Company', 'Device', 'Device ID', 'System', 'Status', 'Last seen'], state.orgs.flatMap((o) => (Array.isArray(state.phones[o.id]) ? state.phones[o.id] : []).map((p) => [link(o), esc(p.deviceName), esc(p.id), esc(p.platform), esc(p.status), dateText(p.lastSeenAt)])))}</div>`,
+  subs: () => title('Subscriptions', pick('sub', 'All statuses', Object.entries(LABEL)) + '<button data-plans>Edit plans</button>') + `<div class="card">${table(['Company', 'Status', 'Plan', 'Ends', 'Days left'], state.orgs.filter((o) => !state.sub || status(o).key === state.sub).map((o) => [link(o), pill(status(o).key), esc(state.pays.find((p) => p.orgId === o.id)?.plan || '—'), dateText(status(o).end), status(o).days ?? '—']))}</div><div class="card"><h2>Plans</h2>${table(['Plan', 'Employee limit', 'Duration'], plans().map(([n, l]) => [esc(n), esc(l), 'Monthly']))}</div>`,
+  payments: () => title('Payments & invoices', '<button data-csv="pays">Export CSV</button><button data-go="companies">Register a payment</button>') + `<div class="card">${payTable(state.pays)}</div>`,
+  notices: () => title('Notifications', '<button data-csv="orgs">Export companies</button>') + `<div class="card">${table(['Company', 'Ends', 'Reminder'], expiring().map(({ o, s }) => [link(o), `${s.days} days`, `<a href="mailto:${encodeURIComponent(o.adminEmail || '')}?subject=WorkTrack%20renewal&body=${encodeURIComponent(`Your WorkTrack access ends on ${dateText(s.end)}.`)}">Email reminder</a>`]))}</div>`,
+  security: () => title('Security & access') + `<div class="card"><dl><dt>Owner</dt><dd>${esc(auth.currentUser.email)}</dd><dt>UID</dt><dd><code>${esc(auth.currentUser.uid)}</code></dd><dt>Access check</dt><dd>owner custom claim + verified email</dd><dt>Sensitive actions</dt><dd>Reason and recent sign-in required</dd></dl></div>`
+};
+async function loadEmployees(id) {
+  state.emps[id] = [];
+  try {
+    const snap = await getDocs(collection(db, 'organizations', id, 'employees'));
+    state.emps[id] = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+    if (['customers', 'search'].includes(state.page)) paint(false);
+  } catch (err) { toast('Employees: ' + err.message); }
+}
+const loadAll = () => state.orgs.forEach((o) => { if (!state.emps[o.id] && state.page !== 'devices') loadEmployees(o.id); if (!state.phones[o.id]) { state.phones[o.id] = 'Loading'; loadPhones(o.id).then(() => { if (['customers', 'devices', 'search'].includes(state.page)) paint(false); }); } });
+
+function wireExtra(view) {
+  const list = () => { const el = view.querySelector('#out-list'); el.innerHTML = results[state.page](); el.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => { state.selected = b.dataset.open; go('company'); }; }); };
+  view.querySelectorAll('[data-q]').forEach((el) => { el.oninput = () => { state.q = el.value; list(); }; });
+  view.querySelectorAll('[data-set]').forEach((el) => { el.onchange = () => { state[el.dataset.set] = el.value; paint(false); }; });
+  view.querySelectorAll('[data-span]').forEach((el) => { el.onclick = () => { state.span = Number(el.dataset.span); state.from = state.to = ''; paint(false); }; });
+  view.querySelectorAll('[data-csv]').forEach((el) => { el.onclick = () => csv(el.dataset.csv === 'pays' ? [['Company', 'Plan', 'EGP', 'Reference', 'Date'], ...state.pays.map((p) => [p.orgName, p.plan, p.amount, p.reference, dateText(p.at)])] : [['Company', 'Email', 'Status', 'Ends'], ...state.orgs.map((o) => [o.companyName, o.adminEmail, status(o).key, dateText(status(o).end)])]); });
+  view.querySelectorAll('[data-plans]').forEach((el) => { el.onclick = async () => { const got = await ask('Edit plans', { ok: 'Save', fields: [{ name: 'plans', label: 'Name:limit, separated by commas', value: plans().map((p) => p.join(':')).join(', ') }] }); if (got?.plans.trim()) change('platform', 'change plans', `${plans().join(' / ')} → ${got.plans}`, doc(db, 'platform', 'settings'), { plans: got.plans, trialDays: state.platform.trialDays ?? 30, deviceLimit: state.platform.deviceLimit ?? 25, maintenance: Boolean(state.platform.maintenance), updatedAt: serverTimestamp() }); }; });
+  view.querySelectorAll('[data-more]').forEach((el) => { el.onclick = () => { state.logLimit += 100; watchLogs(); }; });
+}
+let logUnsub;
+function watchLogs(done, fail) {
+  logUnsub?.();
+  logUnsub = onSnapshot(query(collection(db, 'platformLogs'), orderBy('at', 'desc'), limit(state.logLimit)), (snap) => { state.logs = snap.docs.map((d) => d.data()); done ? done('logs') : paint(false); if (!done) return; }, fail || ((e) => toast(e.message)));
+}
+
 /* ---------- drawing and navigation ---------- */
 const PAGES = { dashboard: dashboardPage, companies: companiesPage, company: companyPage, audit: auditPage, settings: settingsPage };
 
@@ -430,9 +547,12 @@ function paint(animate) {
   view.classList.toggle('enter', animate);
   if (state.page === 'settings') { if (animate) view.innerHTML = settingsPage(); fillSettings(); }
   else if (state.page === 'companies') { if (animate) view.innerHTML = companiesPage(); fillCompanies(); }
-  else view.innerHTML = PAGES[state.page]();
+  else if (!animate && ['search', 'customers'].includes(state.page)) view.querySelector('#out-list').innerHTML = results[state.page]();
+  else view.innerHTML = (PAGES[state.page] || extraPages[state.page])();
   wire(view);
+  wireExtra(view);
   roll();
+  if (['customers', 'devices', 'search'].includes(state.page)) loadAll();
 }
 
 function wire(view) {
@@ -507,13 +627,15 @@ function reveal(then) {
 function renderDashboard() {
   document.body.classList.add('in');
   app.innerHTML = `<div class="canvas"><nav class="rail" aria-label="Pages"><img class="logo" src="${APP_ICON}" alt="WorkTrack Owner"><span class="ind"></span>
-      ${NAV.map(([k, v]) => `<button data-nav="${k}" data-tip="${v}" aria-label="${v}">${icon(k)}</button>`).join('')}<span class="spacer"></span>
-      <button id="find" data-tip="Search" aria-label="Search">${icon('search')}</button><button id="theme" data-tip="Light / dark" aria-label="Light or dark mode">${icon('theme')}</button><button id="out" data-tip="Sign out" aria-label="Sign out">${icon('out')}</button></nav>
-    <main class="view" id="view"></main></div>`;
-  app.querySelectorAll('[data-nav]').forEach((b) => { b.onclick = () => go(b.dataset.nav); });
+      ${[['Overview', 'dashboard:Dashboard'], ['Management', 'companies:Companies', 'customers:Customers / Users', 'devices:Devices'], ['Finance', 'subs:Subscriptions', 'payments:Payments & invoices'], ['Platform', 'notices:Notifications', 'audit:Audit log', 'settings:Platform settings', 'security:Security & access']].map(([h, ...l]) => `<small>${h}</small>` + l.map((x) => { const [k, v] = x.split(':'); return `<button data-nav="${k}" title="${v}">${icon({ customers: 'company', devices: 'companies', subs: 'audit', payments: 'audit', notices: 'audit', security: 'settings' }[k] || k)}<span>${v}</span></button>`; }).join('')).join('')}<span class="spacer"></span>
+      <button id="slim" title="Collapse sidebar" aria-label="Collapse sidebar">«</button><button id="find" data-tip="Search" aria-label="Search">${icon('search')}</button><button id="theme" data-tip="Light / dark" aria-label="Light or dark mode">${icon('theme')}</button><button id="out" data-tip="Sign out" aria-label="Sign out">${icon('out')}</button></nav>
+    <button id="menu" aria-label="Open menu">☰ Menu</button><main class="view" id="view"></main></div>`;
+  app.querySelectorAll('[data-nav]').forEach((b) => { b.onclick = () => { app.firstElementChild.classList.remove('open'); go(b.dataset.nav); }; });
+  document.getElementById('menu').onclick = () => app.firstElementChild.classList.toggle('open');
+  document.getElementById('slim').onclick = () => app.firstElementChild.classList.toggle('slim');
   document.getElementById('out').onclick = () => signOut(auth);
   document.getElementById('theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
-  document.getElementById('find').onclick = () => { go('companies'); setTimeout(() => document.getElementById('search')?.focus(), 260); };
+  document.getElementById('find').onclick = () => { go('search'); setTimeout(() => document.querySelector('[data-q]')?.focus(), 260); };
 
   const show = () => { state.ready = true; moveIndicator(); paint(true); };
   const arrived = (name) => {
@@ -522,9 +644,11 @@ function renderDashboard() {
     if (state.got.orgs && state.got.logs && state.got.platform) reveal(show);
   };
   const fail = (err) => { toast(err.code === 'permission-denied' ? 'Permission denied: publish the new firestore.rules in Firebase first.' : err.message); if (!state.ready) reveal(show); };
+  watchLogs(arrived, fail);
   unsubs = [
+    () => logUnsub?.(),
     onSnapshot(collection(db, 'organizations'), (snap) => { state.orgs = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => millis(b.createdAt) - millis(a.createdAt)); arrived('orgs'); }, fail),
-    onSnapshot(query(collection(db, 'platformLogs'), orderBy('at', 'desc'), limit(100)), (snap) => { state.logs = snap.docs.map((d) => d.data()); arrived('logs'); }, fail),
+    onSnapshot(query(collection(db, 'platformPayments'), orderBy('at', 'desc'), limit(1000)), (snap) => { state.pays = snap.docs.map((d) => d.data()); if (state.ready) paint(false); }, () => toast('Payments are blocked: add the platformPayments rule.')),
     onSnapshot(doc(db, 'platform', 'settings'), (snap) => { state.platform = snap.data() || {}; arrived('platform'); }, fail)
   ];
 }

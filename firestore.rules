@@ -7,6 +7,8 @@ service cloud.firestore {
     function verified() { return signedIn() && request.auth.token.email_verified == true; }
     // Set only by the trusted "Set platform owner" workflow. Nobody can give it to themselves.
     function isOwner() { return verified() && request.auth.token.get('owner', false) == true; }
+    // Sensitive Owner actions need a sign-in from the last 20 minutes
+    function recentSignIn() { return request.auth.token.auth_time * 1000 > request.time.toMillis() - 1200000; }
     function platformValue(field, fallback) {
       return exists(/databases/$(database)/documents/platform/settings)
         ? get(/databases/$(database)/documents/platform/settings).data.get(field, fallback)
@@ -34,7 +36,8 @@ service cloud.firestore {
     match /platform/settings {
       allow get: if signedIn();
       allow create, update: if isOwner()
-        && request.resource.data.keys().hasOnly(['trialDays', 'deviceLimit', 'maintenance', 'supportContact', 'lastLogId', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['trialDays', 'deviceLimit', 'maintenance', 'supportContact', 'plans', 'lastLogId', 'updatedAt'])
+        && request.resource.data.get('plans', '') is string && request.resource.data.get('plans', '').size() <= 500
         && request.resource.data.trialDays is int && request.resource.data.trialDays >= 1 && request.resource.data.trialDays <= 365
         && request.resource.data.deviceLimit is int && request.resource.data.deviceLimit >= 0 && request.resource.data.deviceLimit <= 100000
         && request.resource.data.maintenance is bool
@@ -43,7 +46,24 @@ service cloud.firestore {
     match /platformLogs/{logId} {
       allow read: if isOwner();
       allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['actorUid', 'actorEmail', 'at', 'action', 'target', 'details'])
         && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorEmail == request.auth.token.email
+        && request.resource.data.action is string && request.resource.data.target is string && request.resource.data.details is string
+        && request.resource.data.at == request.time;
+      allow update, delete: if false;
+    }
+
+    // Payment history: only the Owner, and records can never be changed or deleted
+    match /platformPayments/{id} {
+      allow read: if isOwner();
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['orgId', 'orgName', 'plan', 'months', 'amount', 'method', 'reference', 'by', 'from', 'to', 'at'])
+        && exists(/databases/$(database)/documents/organizations/$(request.resource.data.orgId))
+        && request.resource.data.months is int && request.resource.data.months >= 1 && request.resource.data.months <= 60
+        && request.resource.data.amount is number && request.resource.data.amount >= 0
+        && request.resource.data.from is timestamp && request.resource.data.to is timestamp && request.resource.data.to > request.resource.data.from
+        && request.resource.data.by == request.auth.token.email
         && request.resource.data.at == request.time;
       allow update, delete: if false;
     }
@@ -153,7 +173,10 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(profileFields().concat(['employeeCount', 'lastActiveAt']))
           && validProfile(request.resource.data))
         || (isOwner()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'subscriptionStatus', 'trialEndsAt', 'activatedAt', 'subscriptionEndsAt', 'employeeDeviceLimit', 'lastLogId'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(profileFields().concat(['status', 'subscriptionStatus', 'trialEndsAt', 'activatedAt', 'subscriptionEndsAt', 'employeeDeviceLimit', 'lastLogId']))
+          // edited company details must still be a valid profile
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(profileFields()) || validProfile(request.resource.data))
+          && (request.resource.data.status == resource.data.status || request.resource.data.status == 'active' || recentSignIn())
           && request.resource.data.status in ['active', 'suspended']
           && request.resource.data.subscriptionStatus in ['trial', 'active']
           && request.resource.data.employeeDeviceLimit is int && request.resource.data.employeeDeviceLimit >= 0
@@ -172,7 +195,7 @@ service cloud.firestore {
       }
 
       match /employees/{id} {
-        allow read: if companyOpen(orgId) || (isPhone(orgId) && phoneEmployee(orgId) == id && companyActive(orgId));
+        allow read: if isOwner() || companyOpen(orgId) || (isPhone(orgId) && phoneEmployee(orgId) == id && companyActive(orgId));
         allow write: if companyOpen(orgId);
       }
       match /attendance/{id} {
@@ -277,7 +300,7 @@ service cloud.firestore {
             && request.resource.data.revokedAt == request.time
             && getAfter(counterPath(orgId)).data.lastDeviceId == deviceId
             && getAfter(counterPath(orgId)).data.approved == get(counterPath(orgId)).data.approved - 1)
-          || (isOwner() && resource.data.status == 'approved' && request.resource.data.status == 'revoked'
+          || (isOwner() && recentSignIn() && resource.data.status == 'approved' && request.resource.data.status == 'revoked'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'revokedAt', 'lastLogId'])
             && getAfter(counterPath(orgId)).data.lastDeviceId == deviceId
             && logged(request.resource.data.lastLogId, orgId));
