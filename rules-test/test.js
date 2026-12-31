@@ -219,6 +219,9 @@ await test('a pending applicant sees only their own request', async () => {
 });
 await test('admin approves', () => assertSucceeds(updateDoc(doc(carol, 'organizations/carol/applications/n1'), { status: 'approved', employeeId: 'e2', decidedAt: serverTimestamp() })));
 await test('a closed link accepts no more requests', async () => {
+  await assertFails(request(phone('ph1'), 'ph1', { photo: 'https://example.com/x.jpg' }));
+  await assertFails(request(phone('ph1'), 'ph1', { photo: 'data:image/jpeg;base64,' + 'A'.repeat(100001) }));
+  await assertSucceeds(request(phone('ph1'), 'ph1', { photo: 'data:image/jpeg;base64,/9j/4AAQ+Sk=' }));
   await deleteDoc(doc(carol, 'organizations/carol/joinKeys', key));
   await assertFails(request(phone('n2'), 'n2'));
 });
@@ -272,6 +275,43 @@ await test('a phone alerts only about itself; only the admin reads alerts', asyn
   await assertFails(getDocs(collection(phone('p3'), 'organizations/carol/alerts')));
   await assertFails(getDocs(collection(bob, 'organizations/carol/alerts')));
   await assertSucceeds(getDocs(query(collection(carol, 'organizations/carol/alerts'), where('seen', '==', false))));
+});
+
+// ---------- employee Gmail sign-in ----------
+await setDoc(doc(carol, 'organizations/carol/employees/e1'), { name: 'Sam', email: 'Sam@x.com', active: true });
+const sam = as('sam'), eve = as('eve');
+const index = (db, email, employeeId = 'e1') => setDoc(doc(db, `loginEmails/${email}/companies/carol`), { employeeId, companyName: 'Carol Co' });
+const ask = (db, uid, changes = {}) => setDoc(doc(db, 'organizations/carol/deviceRequests', uid), { employeeId: 'e1', email: 'sam@x.com', deviceName: 'Sam phone', platform: 'ios', status: 'pending', createdAt: serverTimestamp(), ...changes });
+await test('only the admin links a Gmail, and only to the employee who has it', async () => {
+  await assertSucceeds(index(carol, 'sam@x.com'));
+  await assertFails(index(carol, 'eve@x.com'));
+  await assertFails(index(bob, 'sam@x.com'));
+});
+await test('only the owner of the Gmail can look it up', async () => {
+  await assertSucceeds(getDocs(collection(sam, 'loginEmails/sam@x.com/companies')));
+  await assertFails(getDocs(collection(eve, 'loginEmails/sam@x.com/companies')));
+});
+await test('a phone request needs the matching verified Gmail', async () => {
+  await assertFails(ask(eve, 'n5'));
+  await assertFails(ask(phone('n5'), 'n5'));
+  await assertFails(ask(sam, 'n5', { status: 'approved' }));
+  await assertSucceeds(ask(sam, 'n5'));
+});
+await test('the employee cannot approve their own request', async () => {
+  await assertFails(updateDoc(doc(phone('n5'), 'organizations/carol/deviceRequests/n5'), { status: 'approved' }));
+  await assertSucceeds(updateDoc(doc(carol, 'organizations/carol/deviceRequests/n5'), { status: 'approved', inviteCode: 'z'.repeat(32), decidedAt: serverTimestamp() }));
+});
+await test('LOG OUT: a phone can remove itself, but not another phone or without freeing its place', async () => {
+  const out = (db, uid, count = true) => {
+    const b = writeBatch(db);
+    b.update(doc(db, 'organizations/carol/employeeDevices', uid), { status: 'revoked', revokedAt: serverTimestamp() });
+    if (count) b.set(doc(db, 'organizations/carol/counters/devices'), { approved: increment(-1), lastDeviceId: uid }, { merge: true });
+    return b.commit();
+  };
+  await assertFails(out(phone('eve'), 'p3'));
+  await assertFails(out(phone('p3'), 'p3', false));
+  await assertSucceeds(out(phone('p3'), 'p3'));
+  await assertFails(getDoc(doc(phone('p3'), 'organizations/carol/employees/e1')));
 });
 
 await env.cleanup();
