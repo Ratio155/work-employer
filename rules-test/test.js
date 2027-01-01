@@ -409,6 +409,56 @@ await test('BLOCK: a blocked user loses phone access until unblocked', async () 
   await assertSucceeds(getDoc(doc(phone('p4'), 'organizations/carol/employees/e1')));
 });
 
+// ---------- messages ----------
+const msg = (from, senderId, name, extra = {}) => ({ from, senderId, name, text: 'hello', at: serverTimestamp(), ...extra });
+const say = (db, threadPath, data, id) => {
+  const b = writeBatch(db);
+  b.set(doc(db, `${threadPath}/messages/${id}`), data);
+  b.set(doc(db, threadPath), { lastAt: serverTimestamp(), lastFrom: data.from, lastText: data.text }, { merge: true });
+  return b.commit();
+};
+const T = 'organizations/carol/threads';
+await test('private chat: company admin and that employee only', async () => {
+  await assertSucceeds(say(carol, `${T}/e1`, msg('admin', 'carol', 'Carol Co'), 'm1'));
+  await assertSucceeds(say(phone('p4'), `${T}/e1`, msg('employee', 'e1', 'Sam'), 'm2'));
+  await assertSucceeds(getDocs(collection(phone('p4'), `${T}/e1/messages`)));
+  await assertSucceeds(setDoc(doc(phone('p4'), `${T}/e1`), { readUser: serverTimestamp() }, { merge: true }));
+  await assertFails(setDoc(doc(phone('p4'), `${T}/e1`), { readAdmin: serverTimestamp() }, { merge: true }));
+  await assertFails(say(phone('p4'), `${T}/e2`, msg('employee', 'e1', 'Sam'), 'm3'));
+  await assertFails(getDocs(collection(phone('p4'), `${T}/e2/messages`)));
+  await assertFails(getDocs(collection(bob, `${T}/e1/messages`)));
+  await assertFails(getDocs(collection(boss, `${T}/e1/messages`)));
+});
+await test('nobody can write as someone else, change a message or send a bad one', async () => {
+  await assertFails(say(phone('p4'), `${T}/e1`, msg('admin', 'carol', 'Carol Co'), 'm4'));
+  await assertFails(say(phone('p4'), `${T}/e1`, msg('employee', 'e1', 'Boss'), 'm5'));
+  await assertFails(say(carol, `${T}/e1`, msg('admin', 'carol', 'Carol Co', { text: 'x'.repeat(2001) }), 'm6'));
+  await assertFails(say(carol, `${T}/e1`, msg('admin', 'carol', 'Carol Co', { text: '' }), 'm7'));
+  await assertFails(say(carol, `${T}/e1`, msg('admin', 'carol', 'Carol Co', { fileName: 'a', fileType: 'b', fileData: 'http://x' }), 'm8'));
+  await assertSucceeds(say(carol, `${T}/e1`, msg('admin', 'carol', 'Carol Co', { fileName: 'a.txt', fileType: 'text/plain', fileData: 'data:text/plain;base64,aGk=' }), 'm9'));
+  await assertFails(updateDoc(doc(carol, `${T}/e1/messages/m1`), { text: 'changed' }));
+  await assertFails(deleteDoc(doc(phone('p4'), `${T}/e1/messages/m2`)));
+  await assertSucceeds(deleteDoc(doc(carol, `${T}/e1/messages/m2`)));
+});
+await test('announcements are read only for employees; team chat can be turned off', async () => {
+  await assertSucceeds(say(carol, `${T}/announcements`, msg('admin', 'carol', 'Carol Co'), 'a1'));
+  await assertSucceeds(getDocs(collection(phone('p4'), `${T}/announcements/messages`)));
+  await assertFails(say(phone('p4'), `${T}/announcements`, msg('employee', 'e1', 'Sam'), 'a2'));
+  await assertSucceeds(say(phone('p4'), `${T}/team`, msg('employee', 'e1', 'Sam'), 't1'));
+  await assertSucceeds(setDoc(doc(carol, 'organizations/carol/settings/company'), { teamChat: false }, { merge: true }));
+  await assertFails(say(phone('p4'), `${T}/team`, msg('employee', 'e1', 'Sam'), 't2'));
+});
+await test('support chat: company admin and owner only', async () => {
+  const S = 'platformSupport/carol';
+  await assertSucceeds(say(carol, S, msg('admin', 'carol', 'Carol Co'), 's1'));
+  await assertSucceeds(getDocs(collection(boss, 'platformSupport')));
+  await assertSucceeds(say(boss, S, msg('owner', 'boss', 'WorkTrack support'), 's2'));
+  await assertFails(say(carol, S, msg('owner', 'carol', 'WorkTrack support'), 's3'));
+  await assertFails(getDocs(collection(bob, `${S}/messages`)));
+  await assertFails(getDoc(doc(phone('p4'), S)));
+  await assertFails(deleteDoc(doc(carol, `${S}/messages/s2`)));
+});
+
 await env.cleanup();
 console.log(failed ? `${failed} test(s) FAILED` : 'All security tests passed');
 process.exit(failed ? 1 : 0);
