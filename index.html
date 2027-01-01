@@ -1850,9 +1850,20 @@
 
     const eyeButton = (id) => `<button type="button" data-reveal="${escapeHtml(id)}" class="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-emerald-200 no-print">${escapeHtml(isShown(id) ? t('hide') : t('show'))}</button>`;
 
+    function soundChoices() {
+      try { return JSON.parse(localStorage.getItem('wt-sound')) || {}; } catch { return {}; }
+    }
+    function buzz(pattern) {
+      const own = soundChoices();
+      if (state.settings.vibrationEnabled === false || own.quiet || own.vibrate === false) return;
+      navigator.vibrate?.(pattern);
+    }
+
     // Web Audio API chime / buzz
     function playTone(kind = 'success') {
-      if (state.kioskMuted || state.settings.soundEnabled === false) return;
+      const own = soundChoices();
+      if (state.kioskMuted || state.settings.soundEnabled === false || own.quiet) return;
+      const level = (own.volume ?? 70) / 70;
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
@@ -1865,7 +1876,7 @@
           osc.type = 'sine';
           osc.frequency.setValueAtTime(660, ctx.currentTime);
           osc.frequency.exponentialRampToValueAtTime(990, ctx.currentTime + 0.14);
-          gain.gain.setValueAtTime(0.18, ctx.currentTime);
+          gain.gain.setValueAtTime(Math.max(0.001, 0.18 * level), ctx.currentTime);
           gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
           osc.start();
           osc.stop(ctx.currentTime + 0.3);
@@ -1873,7 +1884,7 @@
           osc.type = 'sawtooth';
           osc.frequency.setValueAtTime(220, ctx.currentTime);
           osc.frequency.exponentialRampToValueAtTime(140, ctx.currentTime + 0.25);
-          gain.gain.setValueAtTime(0.15, ctx.currentTime);
+          gain.gain.setValueAtTime(Math.max(0.001, 0.15 * level), ctx.currentTime);
           gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
           osc.start();
           osc.stop(ctx.currentTime + 0.28);
@@ -2635,7 +2646,7 @@
     async function punch() {
       const emp = state.currentEmployee;
       if (!emp || state.punching) return;
-      const fail = (message) => { showToast(message, 'error'); playTone('error'); if (state.settings.vibrationEnabled !== false) navigator.vibrate?.([80, 60, 80]); };
+      const fail = (message) => { showToast(message, 'error'); playTone('error'); buzz([80, 60, 80]); };
       if (!navigator.onLine) { fail(t('punchOnline')); return; }
       const sites = allowedSites(emp);
       if (!sites.length) { fail(t('noSite')); return; }
@@ -2661,7 +2672,7 @@
         await batch.commit();
         showToast(t(type === 'in' ? 'punchedIn' : 'punchedOut'), 'success');
         playTone('success');
-        if (state.settings.vibrationEnabled !== false) navigator.vibrate?.(120);
+        buzz(120);
       } catch (err) {
         console.error('Punch', err);
         fail(err.message === 'biometric' ? t('biometricFail')
@@ -2737,7 +2748,7 @@
       navigator.serviceWorker?.getRegistration().then((reg) => reg ? reg.showNotification(title, options) : new Notification(title, options)).catch(() => {});
     }
     const askNotifications = () => { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission()?.catch?.(() => {}); };
-    const alarm = () => { playTone('error'); if (state.settings.vibrationEnabled !== false) navigator.vibrate?.([300, 150, 300]); };
+    const alarm = () => { playTone('error'); buzz([300, 150, 300]); };
     // Runs on the employee phone at each position check
     function checkArea(here) {
       const emp = state.currentEmployee;
@@ -3680,7 +3691,7 @@
           adminNote: ''
         });
         playTone('success');
-        if (state.settings.vibrationEnabled !== false) navigator.vibrate?.(120);
+        buzz(120);
         state.kioskOverlay = {
           emp,
           type: nextType,
@@ -5812,6 +5823,7 @@
       }
 
       bindEvents();
+      hub?.sync();
       if (state.settings.allowManualAttendance === false) document.querySelectorAll('#log-add-btn, #prof-add, [data-del-log], [data-del-shift]').forEach((el) => el.classList.add('hidden'));
       playMotion();
       document.documentElement.classList.toggle('drawer-lock', state.mobileSidebarOpen && Boolean(document.querySelector('.drawer')));
@@ -6341,7 +6353,21 @@
       });
     }
 
+    // Messages, alert settings and attendance checks live in hub.js; the app still works if it cannot load
+    let hub = null;
+    function startHub() {
+      import('./hub.js?v=1').then(({ createHub }) => {
+        hub = createHub(() => ({
+          db, lang: state.lang, orgId: state.orgId, role: state.role, adminOpen: state.adminOpen, phoneMode: state.phoneMode,
+          uid: auth.currentUser?.uid, employee: state.currentEmployee, employees: state.employees, attendance: state.attendance, settings: state.settings,
+          companyName: state.settings.companyName || state.org?.companyName, isLate
+        }), { onTeamChat: (teamChat) => saveGroups({ teamChat }) });
+        hub.sync();
+      }).catch((err) => console.warn('Messages are unavailable', err));
+    }
+
     function initAuth() {
+      startHub();
       document.addEventListener('click', (e) => {
         const send = e.target.closest('[data-send-month]');
         if (send && state.adminOpen) openSendSalaries(send.dataset.sendMonth);

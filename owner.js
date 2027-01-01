@@ -1,5 +1,7 @@
 // Screens of the Owner page. All Firebase work is in owner-data.js.
 import * as data from './owner-data.js?v=2';
+import { chat } from './hub.js?v=1';
+import { collection, onSnapshot } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 import { onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, sendEmailVerification, signOut } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
 const { auth, status, millis, DAY } = data;
 
@@ -21,11 +23,12 @@ const ICONS = {
   subscriptions: '<path d="M20 11a8 8 0 00-14-4L4 9M4 4v5h5M4 13a8 8 0 0014 4l2-2M20 20v-5h-5"/>', payments: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',
   notifications: '<path d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 21h4"/>', audit: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>', security: '<path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM9 12l2 2 4-4"/>',
+  support: '<path d="M4 5h16v11H9l-5 4z"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>', fold: '<path d="M14 6l-6 6 6 6"/>'
 };
 const icon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 const NAV = [['Overview', [['dashboard', 'Dashboard']]], ['Management', [['companies', 'Companies'], ['users', 'Customers / Users'], ['devices', 'Devices']]],
-  ['Finance', [['subscriptions', 'Subscriptions'], ['payments', 'Payments & Invoices']]], ['Platform', [['notifications', 'Notifications'], ['audit', 'Audit Logs'], ['settings', 'Platform Settings'], ['security', 'Security & Access']]]];
+  ['Finance', [['subscriptions', 'Subscriptions'], ['payments', 'Payments & Invoices']]], ['Platform', [['support', 'Support Chat'], ['notifications', 'Notifications'], ['audit', 'Audit Logs'], ['settings', 'Platform Settings'], ['security', 'Security & Access']]]];
 
 /* ---------- small helpers ---------- */
 let msgTimer;
@@ -627,6 +630,53 @@ PAGES.security = async () => {
   };
 };
 
+/* ---------- support chat with company admins ---------- */
+let supportThreads = [], stopSupport = null, stopChat = null;
+const waiting = (x) => x.lastFrom === 'admin' && millis(x.lastAt) > millis(x.readOwner);
+function watchSupport() {
+  stopSupport?.();
+  let known = null;
+  stopSupport = onSnapshot(collection(data.db, 'platformSupport'), (snap) => {
+    supportThreads = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) })).sort((a, b) => millis(b.lastAt) - millis(a.lastAt));
+    const count = supportThreads.filter(waiting).length;
+    const badge = $('a[href="#/support"] .badge');
+    if (badge) { badge.textContent = count; badge.hidden = !count; }
+    if (known !== null && count > known) toast('New support message');
+    known = count;
+    drawSupportList();
+  }, (err) => console.warn('Support', err));
+}
+function drawSupportList() {
+  const list = $('#threads');
+  if (list) list.innerHTML = table(['Company', 'Last message', 'When'], supportThreads.map((x) => [`<a href="#/support/${encodeURIComponent(x.id)}">${esc(x.companyName || x.id)}</a>${waiting(x) ? ' <span class="chip pending">new</span>' : ''}`, esc(x.lastText || ''), time(x.lastAt)]), 'No messages yet.');
+}
+PAGES.support = async ([id]) => {
+  const orgs = await data.companies();
+  const org = orgs.find((o) => o.id === id);
+  if (id) {
+    if (!org) throw new Error('This company was not found.');
+    return {
+      title: `Support · ${org.companyName}`, crumbs: [['#/support', 'Support Chat'], [null, org.companyName]],
+      html: card('', '<div id="chat" style="display:flex;flex-direction:column;height:62vh"></div>'),
+      bind: (root) => {
+        stopChat = chat($('#chat', root), {
+          db: data.db, path: ['platformSupport', id], from: 'owner', senderId: auth.currentUser.uid, name: 'WorkTrack support',
+          canWrite: true, readField: 'readOwner', peerField: 'readAdmin', meta: { companyName: org.companyName }
+        });
+      }
+    };
+  }
+  return {
+    title: 'Support Chat',
+    html: `${card('Conversations', '<div id="threads"></div>', `<select id="new-chat" aria-label="Start a conversation"><option value="">Write to a company…</option>${orgs.map((o) => `<option value="${esc(o.id)}">${esc(o.companyName)}</option>`).join('')}</select>`)}
+      <p class="muted small">You see only support messages. Chats between a company and its employees are private.</p>`,
+    bind: (root) => {
+      drawSupportList();
+      $('#new-chat', root).onchange = (e) => { if (e.target.value) location.hash = '#/support/' + encodeURIComponent(e.target.value); };
+    }
+  };
+};
+
 /* ---------- drawing, navigation and global search ---------- */
 function countUp(root) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -646,6 +696,7 @@ async function render(skeleton = true) {
   const [name = 'dashboard', ...args] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   const pageName = PAGES[name] ? name : 'dashboard';
   const mine = ++ticket;
+  stopChat?.(); stopChat = null;
   const section = { company: 'companies', user: 'users' }[pageName] || pageName;
   $$('.side a').forEach((a) => { const on = a.getAttribute('href') === '#/' + section; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   $('.shell').classList.remove('open'); $('.scrim').hidden = true;
@@ -657,7 +708,7 @@ async function render(skeleton = true) {
     main.innerHTML = `<div class="${skeleton ? 'view' : ''}"><nav class="crumbs" aria-label="Breadcrumb"><a href="#/dashboard">Home</a> ${crumbs.map(([href, text]) => `› ${href ? `<a href="${href}">${esc(text)}</a>` : `<span>${esc(text)}</span>`}`).join(' ')}</nav><div class="head"><h1>${esc(view.title)}</h1></div>${view.html}</div>`;
     view.bind?.(main);
     if (skeleton) countUp(main);
-    const badge = $('.badge');
+    const badge = $('a[href="#/notifications"] .badge');
     data.companies().then((orgs) => { const n = attention(orgs).length; badge.textContent = n; badge.hidden = !n; }, () => {});
   } catch (err) {
     if (mine !== ticket) return;
@@ -701,7 +752,7 @@ setTheme(store('wt-owner-theme') || 'light');
 
 function renderShell() {
   app.innerHTML = `<div class="shell ${store('wt-owner-mini') === '1' ? 'mini' : ''}"><aside class="side" id="side"><div class="brand"><img src="${ICON}" alt=""><span>WorkTrack Owner</span></div>
-      <nav aria-label="Main">${NAV.map(([group, items]) => `<h6>${group}</h6>${items.map(([k, v]) => `<a href="#/${k}" title="${v}">${icon(k)}<span>${v}</span>${k === 'notifications' ? '<em class="badge" hidden></em>' : ''}</a>`).join('')}`).join('')}</nav>
+      <nav aria-label="Main">${NAV.map(([group, items]) => `<h6>${group}</h6>${items.map(([k, v]) => `<a href="#/${k}" title="${v}">${icon(k)}<span>${v}</span>${['notifications', 'support'].includes(k) ? '<em class="badge" hidden></em>' : ''}</a>`).join('')}`).join('')}</nav>
       <button class="fold">${icon('fold')}<span>Collapse menu</span></button></aside>
     <div style="min-width:0"><header class="top"><button class="burger" aria-label="Open menu" aria-controls="side">${icon('menu')}</button>
       <div class="search"><input id="global" type="search" placeholder="Search companies, users, subscriptions…" aria-label="Search everything" autocomplete="off"><div class="results" hidden></div></div>
@@ -715,6 +766,7 @@ function renderShell() {
   $('#theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   $('#out').onclick = () => signOut(auth);
   bindSearch();
+  watchSupport();
   render();
 }
 
@@ -743,6 +795,7 @@ function renderNotOwner(user) {
 const splashDone = () => { const s = $('#splash'); if (!s) return; setTimeout(() => { s.classList.add('gone'); setTimeout(() => s.remove(), 500); }, Math.max(0, 900 - performance.now())); };
 onAuthStateChanged(auth, async (user) => {
   data.forget(); ticket++;
+  stopSupport?.(); stopSupport = null; stopChat?.(); stopChat = null;
   $$('dialog').forEach((d) => d.remove());
   if (!user) { renderSignIn(); return splashDone(); }
   try {

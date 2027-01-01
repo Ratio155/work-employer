@@ -186,6 +186,44 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/organizations/$(orgId)/punchState/$(employeeId)).data.at == request.time;
     }
 
+    // ---------- message helpers ----------
+    function chatReader(orgId, threadId) {
+      return isPhone(orgId) && companyActive(orgId) && (threadId in ['announcements', 'team'] || threadId == phoneEmployee(orgId));
+    }
+    function teamChatOn(orgId) {
+      return !exists(/databases/$(database)/documents/organizations/$(orgId)/settings/company)
+        || get(/databases/$(database)/documents/organizations/$(orgId)/settings/company).data.get('teamChat', true) != false;
+    }
+    function changesOnly(keys) {
+      return resource == null ? request.resource.data.keys().hasOnly(keys)
+        : request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+    function validMessage() {
+      let m = request.resource.data;
+      return m.keys().hasOnly(['from', 'senderId', 'name', 'text', 'at', 'fileName', 'fileType', 'fileData'])
+        && m.keys().hasAll(['from', 'senderId', 'name', 'text', 'at'])
+        && m.name is string && m.name.size() <= 120
+        && m.text is string && m.text.size() <= 2000
+        && m.at == request.time
+        && (m.text.size() > 0 || 'fileData' in m)
+        && (!('fileData' in m) || (m.fileData is string && m.fileData.size() <= 900000
+          && m.fileData[0:5] == 'data:' && m.fileName is string && m.fileName.size() <= 120
+          && m.fileType is string && m.fileType.size() <= 100));
+    }
+
+    // Company admin <-> Platform Owner. Works even when a trial has ended.
+    match /platformSupport/{orgId} {
+      allow read: if isOwner() || isCompanyAdmin(orgId);
+      allow create, update: if (isCompanyAdmin(orgId) && changesOnly(['companyName', 'lastAt', 'lastFrom', 'lastText', 'readAdmin']))
+        || (isOwner() && changesOnly(['companyName', 'lastAt', 'lastFrom', 'lastText', 'readOwner']));
+      match /messages/{messageId} {
+        allow read: if isOwner() || isCompanyAdmin(orgId);
+        allow create: if validMessage() && request.resource.data.senderId == request.auth.uid
+          && ((isCompanyAdmin(orgId) && request.resource.data.from == 'admin')
+            || (isOwner() && request.resource.data.from == 'owner'));
+      }
+    }
+
     match /organizations/{orgId} {
       allow get: if signedIn() && (request.auth.uid == orgId || isOwner() || isCompanyAdmin(orgId));
       allow list: if isOwner();
@@ -298,6 +336,28 @@ service cloud.firestore {
           && request.resource.data.blocked is bool
           && logged(request.resource.data.lastLogId, orgId) && hasReason(request.resource.data.lastLogId);
       }
+      // ---------- messages: private (thread = employee ID), announcements and team chat ----------
+      // The Platform Owner cannot read any of these.
+      match /threads/{threadId} {
+        allow read: if companyOpen(orgId) || chatReader(orgId, threadId);
+        allow create, update: if (companyOpen(orgId) && changesOnly(['lastAt', 'lastFrom', 'lastText', 'readAdmin'])
+            && request.resource.data.get('lastText', '').size() <= 80)
+          || (chatReader(orgId, threadId) && threadId == phoneEmployee(orgId) && changesOnly(['lastAt', 'lastFrom', 'lastText', 'readUser'])
+            && request.resource.data.get('lastText', '').size() <= 80)
+          || (threadId == 'team' && chatReader(orgId, threadId) && teamChatOn(orgId) && changesOnly(['lastAt', 'lastFrom', 'lastText'])
+            && request.resource.data.lastFrom == 'employee' && request.resource.data.lastText.size() <= 80);
+
+        match /messages/{messageId} {
+          allow read: if companyOpen(orgId) || chatReader(orgId, threadId);
+          allow create: if validMessage()
+            && ((companyOpen(orgId) && request.resource.data.from == 'admin' && request.resource.data.senderId == request.auth.uid)
+              || (chatReader(orgId, threadId) && (threadId == phoneEmployee(orgId) || (threadId == 'team' && teamChatOn(orgId)))
+                && request.resource.data.from == 'employee' && request.resource.data.senderId == phoneEmployee(orgId)
+                && request.resource.data.name == get(/databases/$(database)/documents/organizations/$(orgId)/employees/$(request.resource.data.senderId)).data.name));
+          allow delete: if companyOpen(orgId);
+        }
+      }
+
       // Names and contacts only (never salary), so the Owner can support users
       match /directory/{id} {
         allow read: if companyOpen(orgId) || isOwner();

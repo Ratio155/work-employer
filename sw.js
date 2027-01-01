@@ -20,6 +20,7 @@ self.addEventListener('install', (event) => {
     const cache = await caches.open(CACHE);
     await Promise.all([
       save(cache, self.registration.scope, 'same-origin'),
+      save(cache, `${self.registration.scope}hub.js?v=1`, 'same-origin'),
       ...SCRIPTS.map((url) => save(cache, url, 'no-cors')),
       ...MODULES.map((url) => save(cache, url, 'cors'))
     ]);
@@ -47,6 +48,21 @@ self.addEventListener('fetch', (event) => {
         return res;
       } catch {
         return (await cache.match(self.registration.scope)) || Response.error();
+      }
+    })());
+    return;
+  }
+
+  // The messages file: newest when online, saved copy when not
+  if (url.origin === self.location.origin && url.pathname === `${scope}hub.js`) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      try {
+        const res = await fetch(request, { cache: 'no-cache' });
+        if (res.ok) await cache.put(request.url, res.clone());
+        return res;
+      } catch {
+        return (await cache.match(request.url)) || Response.error();
       }
     })());
     return;
