@@ -436,6 +436,8 @@
     html .app-frame > aside .tile { background: transparent; border-color: transparent; color: #b4c8d4; }
     html .app-frame > aside .tile.on { background: var(--mint); color: #0a1d29; box-shadow: 0 0 18px rgba(154,215,251,0.45); }
     html .app-frame > aside #logout-btn { color: #ffb4a6; }
+    /* the side menu stays dark in light mode, so its divider lines must not turn light */
+    html[data-theme="light"] .app-frame > aside[class*="border-white"], html[data-theme="light"] .app-frame > aside [class*="border-white"] { border-color: rgba(255,255,255,0.08); }
     @media (min-width: 1024px) {
       html .app-frame > aside { position: sticky; top: 16px; align-self: flex-start; width: 74px; flex: none; height: calc(100vh - 72px); min-height: 440px; margin: 16px 0; margin-inline-start: 16px; border: 0; border-radius: 999px; box-shadow: 0 18px 40px rgba(9,37,54,0.28); }
       .app-frame > aside > div:first-child { justify-content: center; padding: 18px 0 10px; border: 0; }
