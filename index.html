@@ -2120,7 +2120,7 @@
       const listen = listenInto(target);
       listen(publicDoc('settings', 'company'), onSettings, 'Settings');
       listen(publicDoc('settings', 'kiosk'), onSettings, 'Kiosk PIN');
-      listen(publicCol('employees'), (snap) => { state.employees = rows(snap).sort(byName); reportUsage(snap); syncLoginEmails(); render(); }, 'Employees');
+      listen(publicCol('employees'), (snap) => { state.employees = rows(snap).sort(byName); reportUsage(snap); syncLoginEmails(); syncDirectory(); render(); }, 'Employees');
       listen(publicCol('attendance'), (snap) => { state.attendance = rows(snap).sort(newestFirst); render(); }, 'Attendance');
       listen(publicCol('advances'), (snap) => { state.advances = rows(snap); render(); }, 'Advances');
       if (state.orgId) listen(publicCol('employeeDevices'), (snap) => { state.phones = rows(snap); render(); }, 'Phones');
@@ -2232,6 +2232,29 @@
         cloudSet(doc(db, 'loginEmails', email, 'companies', state.orgId), { employeeId: e.id, companyName })
           .catch((err) => { syncedEmails.delete(mark); console.warn('Login email', err); });
       });
+    }
+
+    // Copy of names and contacts (never salary or QR codes) so the platform can support your users
+    const directoryCache = new Map();
+    let directoryCleaned = '';
+    function syncDirectory() {
+      const orgId = state.orgId;
+      if (!orgId) return;
+      const clip = (value, max) => String(value || '').slice(0, max);
+      state.employees.forEach((e) => {
+        const entry = { name: clip(e.name, 120), email: clip(e.email, 160), phone: clip(e.phone, 40), jobTitle: clip(e.jobTitle || e.position, 80), active: e.active !== false };
+        const mark = JSON.stringify(entry);
+        if (directoryCache.get(`${orgId}/${e.id}`) === mark) return;
+        directoryCache.set(`${orgId}/${e.id}`, mark);
+        cloudSet(publicDoc('directory', e.id), { ...entry, createdAt: e.createdAt || null })
+          .catch((err) => { directoryCache.delete(`${orgId}/${e.id}`); console.warn('Directory', err); });
+      });
+      if (directoryCleaned === orgId) return;
+      directoryCleaned = orgId;
+      cloudSet(publicDoc('activity', new Date().toISOString().slice(0, 10)), { at: serverTimestamp() }).catch(() => {});
+      getDocs(publicCol('directory')).then((snap) => snap.docs
+        .filter((d) => !state.employees.some((e) => e.id === d.id))
+        .forEach((d) => deleteDoc(publicDoc('directory', d.id)).catch(() => {}))).catch(() => {});
     }
 
     function chooseCompany(list) {
