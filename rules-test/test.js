@@ -1,7 +1,7 @@
 // Security tests for firestore.rules. Runs on a local emulator, never on your real data.
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, query, where, writeBatch, serverTimestamp, Timestamp, increment } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, getDocs, collection, query, where, writeBatch, serverTimestamp, Timestamp, increment, collectionGroup } from 'firebase/firestore';
 
 const env = await initializeTestEnvironment({
   projectId: 'demo-wt',
@@ -24,9 +24,15 @@ function register(db, uid, changes = {}) {
   b.set(doc(db, 'organizations', uid, 'members', uid), { role: 'company_admin', email: `${uid}@x.com`, createdAt: serverTimestamp() });
   return b.commit();
 }
-function ownerChange(db, orgId, changes, logId) {
+// A complete audit record, as the Owner page writes it
+const record = (target, extra = {}) => ({
+  actorUid: 'boss', actorEmail: 'boss@x.com', actorRole: 'platform_owner', at: serverTimestamp(),
+  action: 'test change', target, targetType: 'company', details: '', reason: 'testing', before: {}, after: {}, ...extra
+});
+function ownerChange(db, orgId, changes, logId, extra = {}) {
   const b = writeBatch(db);
-  b.set(doc(db, 'platformLogs', logId), { actorUid: 'boss', actorEmail: 'boss@x.com', at: serverTimestamp(), action: 'test', target: orgId, details: 'test' });
+  const status = changes.status ? { before: { status: changes.status === 'suspended' ? 'active' : 'suspended' }, after: { status: changes.status } } : {};
+  b.set(doc(db, 'platformLogs', logId), record(orgId, { ...status, ...extra }));
   b.update(doc(db, 'organizations', orgId), { ...changes, lastLogId: logId });
   return b.commit();
 }
@@ -37,6 +43,8 @@ async function test(name, fn) {
 }
 
 const alice = as('alice'), bob = as('bob'), boss = as('boss', { owner: true, auth_time: Math.floor(Date.now() / 1000) });
+// the same owner, but signed in an hour ago
+const staleBoss = as('boss', { owner: true, auth_time: Math.floor(Date.now() / 1000) - 3600 });
 
 await test('customer cannot choose a longer trial', () => assertFails(register(alice, 'alice', { trialDays: 999 })));
 await test('customer cannot choose a bigger device limit', () => assertFails(register(alice, 'alice', { employeeDeviceLimit: 999 })));
@@ -190,7 +198,7 @@ await test('REVOKE: removed phone loses access and frees a place', async () => {
 });
 await test('owner removes a phone, with an audit record', async () => {
   const b = writeBatch(boss);
-  b.set(doc(boss, 'platformLogs/r1'), { actorUid: 'boss', actorEmail: 'boss@x.com', at: serverTimestamp(), action: 'revoke', target: 'carol', details: 'test' });
+  b.set(doc(boss, 'platformLogs/r1'), record('carol', { targetType: 'device' }));
   b.update(doc(boss, 'organizations/carol/employeeDevices/p2'), { status: 'revoked', revokedAt: serverTimestamp(), lastLogId: 'r1' });
   b.set(doc(boss, 'organizations/carol/counters/devices'), { approved: increment(-1), lastDeviceId: 'p2' }, { merge: true });
   await assertSucceeds(b.commit());
@@ -312,6 +320,93 @@ await test('LOG OUT: a phone can remove itself, but not another phone or without
   await assertFails(out(phone('p3'), 'p3', false));
   await assertSucceeds(out(phone('p3'), 'p3'));
   await assertFails(getDoc(doc(phone('p3'), 'organizations/carol/employees/e1')));
+});
+
+// ---------- Owner: sensitive actions and audit records ----------
+const logged = (db, logId, target, path, data, extra = {}, merge = false) => {
+  const b = writeBatch(db);
+  b.set(doc(db, 'platformLogs', logId), record(target, extra));
+  b.set(doc(db, path), { ...data, lastLogId: logId }, { merge });
+  return b.commit();
+};
+await test('suspend needs a fresh sign-in, a reason and true values', async () => {
+  await assertFails(ownerChange(staleBoss, 'bob', { status: 'suspended' }, 's1'));
+  await assertFails(ownerChange(boss, 'bob', { status: 'suspended' }, 's2', { reason: '' }));
+  await assertFails(ownerChange(boss, 'bob', { status: 'suspended' }, 's3', { before: { status: 'suspended' } }));
+  await assertSucceeds(ownerChange(staleBoss, 'bob', { employeeDeviceLimit: 26 }, 's4'));
+});
+await test('an audit record cannot name someone else or carry extra fields', async () => {
+  await assertFails(ownerChange(boss, 'bob', { employeeDeviceLimit: 27 }, 's5', { actorEmail: 'other@x.com' }));
+  await assertFails(ownerChange(boss, 'bob', { employeeDeviceLimit: 27 }, 's6', { extra: 1 }));
+});
+await test('owner edits company details, but only valid ones', async () => {
+  await assertSucceeds(ownerChange(boss, 'bob', { industry: 'Retail', country: 'Egypt' }, 's7'));
+  await assertFails(ownerChange(boss, 'bob', { companyName: '' }, 's8'));
+  await assertFails(ownerChange(boss, 'bob', { adminEmail: 'x@x.com' }, 's9'));
+});
+await test('maintenance mode needs a fresh sign-in', async () => {
+  const on = { trialDays: 30, deviceLimit: 2, maintenance: true };
+  await assertFails(logged(staleBoss, 'm1', 'platform', 'platform/settings', on, { targetType: 'platform' }));
+  await assertSucceeds(logged(boss, 'm2', 'platform', 'platform/settings', on, { targetType: 'platform' }));
+  await assertSucceeds(logged(boss, 'm3', 'platform', 'platform/settings', { ...on, maintenance: false }, { targetType: 'platform' }));
+});
+
+// ---------- plans and payments ----------
+const plan = { name: 'Starter', employeeLimit: 10, months: 1, price: 300, active: true };
+await test('only the owner manages plans', async () => {
+  await assertFails(logged(alice, 'p0', 'plan1', 'platformPlans/plan1', plan, { targetType: 'plan' }));
+  await assertFails(logged(boss, 'p1a', 'plan1', 'platformPlans/plan1', { ...plan, price: -1 }, { targetType: 'plan' }));
+  await assertFails(setDoc(doc(boss, 'platformPlans/plan1'), { ...plan, lastLogId: 'none' }));
+  await assertSucceeds(logged(boss, 'p2a', 'plan1', 'platformPlans/plan1', plan, { targetType: 'plan' }));
+  await assertFails(getDocs(collection(alice, 'platformPlans')));
+});
+const payment = () => ({
+  orgId: 'bob', companyName: 'Acme', planId: 'plan1', planName: 'Starter', amount: 300, currency: 'EGP', months: 1, method: 'cash',
+  reference: 'R1', note: '', paidAt: serverTimestamp(), periodStart: ago(0), periodEnd: ago(-30), recordedBy: 'boss@x.com', voided: false
+});
+await test('payments: recorded by the owner only, never edited', async () => {
+  await assertFails(logged(bob, 'y0', 'bob', 'platformPayments/pay1', payment()));
+  await assertFails(setDoc(doc(boss, 'platformPayments/pay1'), { ...payment(), lastLogId: 'none' }));
+  await assertSucceeds(logged(boss, 'y1', 'bob', 'platformPayments/pay1', payment(), { targetType: 'payment' }));
+  await assertFails(getDoc(doc(bob, 'platformPayments/pay1')));
+  await assertFails(logged(boss, 'y2', 'bob', 'platformPayments/pay1', { amount: 1 }, {}, true));
+  await assertFails(deleteDoc(doc(boss, 'platformPayments/pay1')));
+});
+await test('a payment can be voided once, with a fresh sign-in', async () => {
+  await assertFails(logged(staleBoss, 'y3', 'bob', 'platformPayments/pay1', { voided: true }, {}, true));
+  await assertSucceeds(logged(boss, 'y4', 'bob', 'platformPayments/pay1', { voided: true }, {}, true));
+  await assertFails(logged(boss, 'y5', 'bob', 'platformPayments/pay1', { voided: false }, {}, true));
+});
+
+// ---------- user directory and activity ----------
+const person = { name: 'Sam', email: 'sam@x.com', phone: '', jobTitle: '', active: true, createdAt: ago(1) };
+await test('the directory holds names only, for its company and the owner', async () => {
+  await assertSucceeds(setDoc(doc(carol, 'organizations/carol/directory/e1'), person));
+  await assertFails(setDoc(doc(carol, 'organizations/carol/directory/e1'), { ...person, rate: 50 }));
+  await assertFails(getDocs(collection(bob, 'organizations/carol/directory')));
+  await assertSucceeds(getDocs(collectionGroup(boss, 'directory')));
+  await assertFails(getDocs(collectionGroup(carol, 'directory')));
+  await assertSucceeds(getDocs(collectionGroup(boss, 'employeeDevices')));
+  await assertFails(getDocs(collectionGroup(carol, 'employeeDevices')));
+  await assertSucceeds(getDocs(collectionGroup(boss, 'applications')));
+});
+await test('activity is written by the company and read by the owner', async () => {
+  await assertSucceeds(setDoc(doc(carol, 'organizations/carol/activity/today'), { at: serverTimestamp() }));
+  await assertFails(setDoc(doc(bob, 'organizations/carol/activity/today'), { at: serverTimestamp() }));
+  await assertSucceeds(getDocs(collection(boss, 'organizations/carol/activity')));
+});
+
+// ---------- blocked users ----------
+const block = (db, logId, blocked) => logged(db, logId, 'carol', 'organizations/carol/blocked/e1', { blocked }, { targetType: 'user' });
+await test('BLOCK: a blocked user loses phone access until unblocked', async () => {
+  await assertSucceeds(enroll(phone('p4'), 'p4', 4));
+  await assertSucceeds(getDoc(doc(phone('p4'), 'organizations/carol/employees/e1')));
+  await assertFails(block(carol, 'b0', true));
+  await assertFails(block(staleBoss, 'b1', true));
+  await assertSucceeds(block(boss, 'b2', true));
+  await assertFails(getDoc(doc(phone('p4'), 'organizations/carol/employees/e1')));
+  await assertSucceeds(block(boss, 'b3', false));
+  await assertSucceeds(getDoc(doc(phone('p4'), 'organizations/carol/employees/e1')));
 });
 
 await env.cleanup();
