@@ -368,7 +368,7 @@ export function createHub(getContext, { onTeamChat } = {}) {
       const employee = role === 'employee';
       stopChat = chat(body, {
         db: c.db, t, path: x.path || [...base(), x.id], from: employee ? sender(x) : 'admin', senderId: employee ? c.employee.id : c.uid,
-        name: employee ? c.employee.name : (c.companyName || 'Manager'), canWrite: !(x.off || employee && x.id === 'announcements' && !manager?.announce), note: x.off ? 'Team chat is turned off.' : undefined,
+        name: employee ? (sender(x) === 'manager' ? String(manager?.name || c.employee.name) : c.employee.name) : (c.companyName || 'Manager'), canWrite: !(x.off || employee && x.id === 'announcements' && !manager?.announce), note: x.off ? 'Team chat is turned off.' : undefined,
         canDelete: !employee && x.id !== 'support', readField: x.mine, peerField: x.peer, localRead: x.local ? localKey(x.id) : '', onRead: badge,
         meta: x.id === 'support' ? { companyName: String(c.companyName || '').slice(0, 120) } : {}
       });
@@ -425,17 +425,17 @@ export function createHub(getContext, { onTeamChat } = {}) {
     if (!m) { person = null; return drawTeam(body); }
     body.innerHTML = `<p class="wt-note">${esc(t('Loading'))}…</p>`;
     const mine = (name) => getDocs(query(collection(...org(name)), whereIs('employeeUid', '==', id))).then((s) => s.docs.map((d) => d.data()));
-    let logs, advances = [], rate = 0;
+    let logs, advances = [], record = {};
     try {
       logs = await mine('attendance');
       if (manager.payroll) {
         const [list, pay] = await Promise.all([mine('advances'), getDoc(doc(...org('payrates', id)))]);
-        advances = list; rate = pay.exists() ? pay.data().rate : 0;
+        advances = list; record = pay.exists() ? pay.data() : {};
       }
     } catch { body.innerHTML = `<p class="wt-note">${esc(t('Could not load.'))}</p>`; return; }
     if (!body.isConnected || person !== id) return;
     const now = new Date(), month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const pay = c.teamPay(logs, rate, advances, month);
+    const pay = c.teamPay(logs, record, advances, month);
     const last = logs.filter((l) => ms(l.timestamp)).sort((a, b) => ms(b.timestamp) - ms(a.timestamp));
     const working = last[0]?.type === 'in' && now - ms(last[0].timestamp) < 16 * 3600000;
     const money = (v) => `${v.toFixed(2)} ${esc(c.settings?.currency || '')}`;
@@ -478,7 +478,7 @@ export function createHub(getContext, { onTeamChat } = {}) {
     form.onsubmit = (e) => {
       e.preventDefault();
       const f = new FormData(form);
-      const save = f.get('on') ? setDoc(ref, { allTeam: f.get('scope') === 'all', department, payroll: !!f.get('payroll'), locations: !!f.get('locations'), announce: !!f.get('announce'), updatedAt: serverTimestamp() }) : deleteDoc(ref);
+      const save = f.get('on') ? setDoc(ref, { name: String(emp.name || '').slice(0, 120), allTeam: f.get('scope') === 'all', department, payroll: !!f.get('payroll'), locations: !!f.get('locations'), announce: !!f.get('announce'), updatedAt: serverTimestamp() }) : deleteDoc(ref);
       const status = form.querySelector('[data-status]');
       save.then(() => { status.textContent = t('Saved'); }).catch(() => { status.textContent = t('Could not save.'); });
     };

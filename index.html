@@ -633,6 +633,15 @@
         phone: 'Phone Number',
         jobTitle: 'Job Title / Department',
         managerRole: 'Manager role',
+        monthlySalary: 'Monthly salary',
+        payFrom: 'The new salary starts from month',
+        industryHint: 'Pharmaceutical: rate × hours ÷ 26. All other industries: a fixed monthly salary.',
+        formulaMonthly: 'Fixed monthly salary, minus advances',
+        chooseIndustry: 'Choose your industry. It decides how salaries are calculated.',
+        chooseNow: 'Choose',
+        toMonthly: 'From this month, salaries are a fixed monthly amount. Older months stay as they are. Enter a monthly salary for every employee. Continue?',
+        toHourly: 'From this month, salaries use rate × hours ÷ 26. Older months stay as they are. Check the rate of every employee. Continue?',
+        indPharma: 'Pharmaceutical company', indRetail: 'Shop / retail', indFood: 'Restaurant or café', indFactory: 'Factory', indBuild: 'Construction', indOffice: 'Office or services', indEducation: 'Education', indHealth: 'Healthcare', indOther: 'Other',
         hourlyRate: 'Rate (rate × hours ÷ 26)',
         adminPwTitle: 'Admin password',
         applyPhoto: 'Your photo (optional)',
@@ -1065,6 +1074,15 @@
         phone: 'رقم الهاتف',
         jobTitle: 'المسمى الوظيفي / القسم',
         managerRole: 'صلاحيات المدير',
+        monthlySalary: 'الراتب الشهري',
+        payFrom: 'يبدأ الراتب الجديد من شهر',
+        industryHint: 'شركة الأدوية: السعر × الساعات ÷ ٢٦. باقي المجالات: راتب شهري ثابت.',
+        formulaMonthly: 'راتب شهري ثابت ثم طرح السلف',
+        chooseIndustry: 'اختر مجال الشركة. هو الذي يحدد طريقة حساب الرواتب.',
+        chooseNow: 'اختيار',
+        toMonthly: 'من هذا الشهر تصبح الرواتب مبلغًا شهريًا ثابتًا، وتبقى الشهور السابقة كما هي. أدخل الراتب الشهري لكل موظف. هل تريد المتابعة؟',
+        toHourly: 'من هذا الشهر تحسب الرواتب: السعر × الساعات ÷ ٢٦، وتبقى الشهور السابقة كما هي. راجع سعر كل موظف. هل تريد المتابعة؟',
+        indPharma: 'شركة أدوية', indRetail: 'محل / تجزئة', indFood: 'مطعم أو كافيه', indFactory: 'مصنع', indBuild: 'مقاولات', indOffice: 'مكتب أو خدمات', indEducation: 'تعليم', indHealth: 'رعاية صحية', indOther: 'أخرى',
         hourlyRate: 'السعر (السعر × الساعات ÷ ٢٦)',
         adminPwTitle: 'كلمة مرور المدير',
         applyPhoto: 'صورتك (اختياري)',
@@ -2138,10 +2156,10 @@
       const listen = listenInto(target);
       listen(publicDoc('settings', 'company'), onSettings, 'Settings');
       listen(publicDoc('settings', 'kiosk'), onSettings, 'Kiosk PIN');
-      listen(publicCol('employees'), (snap) => { state.employees = rows(snap).sort(byName); reportUsage(snap); syncLoginEmails(); syncDirectory(); syncPayrates(); render(); }, 'Employees');
+      listen(publicCol('employees'), (snap) => { state.employees = rows(snap).sort(byName); reportUsage(snap); syncLoginEmails(); syncDirectory(); tidyManagers(); syncPayrates(); render(); }, 'Employees');
       listen(publicCol('attendance'), (snap) => { state.attendance = rows(snap).sort(newestFirst); render(); }, 'Attendance');
       listen(publicCol('advances'), (snap) => { state.advances = rows(snap); render(); }, 'Advances');
-      if (state.orgId) listen(publicCol('managers'), (snap) => { state.managers = rows(snap); syncPayrates(); render(); }, 'Managers');
+      if (state.orgId) listen(publicCol('managers'), (snap) => { state.managers = rows(snap); tidyManagers(); syncPayrates(); render(); }, 'Managers');
       if (state.orgId) listen(publicCol('employeeDevices'), (snap) => { state.phones = rows(snap); render(); }, 'Phones');
       if (state.orgId) listen(query(publicCol('deviceRequests'), where('status', '==', 'pending')), (snap) => {
         const next = rows(snap);
@@ -2253,16 +2271,31 @@
       });
     }
 
+    // A suspended employee stops being a manager; a renamed one keeps the new name
+    function tidyManagers() {
+      (state.managers || []).forEach((m) => {
+        const e = state.employees.find((x) => x.id === m.id);
+        if (!e) return;
+        const name = String(e.name || '').slice(0, 120);
+        if (e.active === false) cloudDelete(publicDoc('managers', m.id)).catch((err) => console.warn('Managers', err));
+        else if (m.name !== name) {
+          const { id, ...role } = m;
+          cloudSet(publicDoc('managers', id), { ...role, name }).catch((err) => console.warn('Managers', err));
+        }
+      });
+    }
+
     // Hourly rates are copied for managers only when the company admin allowed one to see salaries
     const rateCache = new Map();
     function syncPayrates() {
       const orgId = state.orgId;
       if (!orgId || !(state.managers || []).some((m) => m.payroll)) return;
       state.employees.forEach((e) => {
-        const rate = Number(e.hourlyRate) || 0;
-        if (rateCache.get(`${orgId}/${e.id}`) === rate) return;
-        rateCache.set(`${orgId}/${e.id}`, rate);
-        cloudSet(publicDoc('payrates', e.id), { rate })
+        const record = { rate: Number(e.hourlyRate) || 0, monthly: Number(e.monthlySalary) || 0, history: e.payHistory || [], joined: e.createdAt || null };
+        const mark = JSON.stringify(record);
+        if (rateCache.get(`${orgId}/${e.id}`) === mark) return;
+        rateCache.set(`${orgId}/${e.id}`, mark);
+        cloudSet(publicDoc('payrates', e.id), record)
           .catch((err) => { rateCache.delete(`${orgId}/${e.id}`); console.warn('Pay rates', err); });
       });
     }
@@ -2574,8 +2607,8 @@
             <h3 class="text-lg font-bold">${escapeHtml(t('approve'))} · ${escapeHtml(a.name)}</h3>
             ${photoOf(a) ? `<div class="flex justify-center">${renderAvatar(photoOf(a), a.name, 'w-28 h-28 text-2xl')}</div>` : ''}
             <div>
-              <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('hourlyRate'))} (${escapeHtml(state.settings.currency)})</label>
-              <input name="hourlyRate" type="number" min="0" step="0.5" required class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
+              <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(payLabel())} (${escapeHtml(state.settings.currency)})</label>
+              <input name="${isMonthly() ? 'monthlySalary' : 'hourlyRate'}" type="number" min="0" step="0.5" required class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />
             </div>
             ${groupFields({})}
             <div class="flex justify-end gap-2">
@@ -2596,7 +2629,7 @@
           await cloudSet(ref, {
             name: a.name, email: a.email || '', phone: a.phone, jobTitle: a.jobTitle || '',
             department: String(fd.get('department') || ''), shiftId: String(fd.get('shiftId') || ''), locationId: String(fd.get('locationId') || ''),
-            hourlyRate: Number(fd.get('hourlyRate')) || 0, maxAdvance: null, active: true, photoDataUrl: photoOf(a),
+            hourlyRate: Number(fd.get('hourlyRate')) || 0, monthlySalary: Number(fd.get('monthlySalary')) || 0, maxAdvance: null, active: true, photoDataUrl: photoOf(a),
             qrToken: generateQrToken(), createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: state.user?.uid || ''
           });
           const batch = writeBatch(db);
@@ -3328,7 +3361,7 @@
         batch.set(doc(db, 'organizations', user.uid, 'members', user.uid), { role: 'company_admin', email: user.email, createdAt: serverTimestamp() });
         await batch.commit();
         await cloudSet(doc(db, 'organizations', user.uid, 'settings', 'company'), {
-          companyName: org.companyName, companyPhone: org.companyPhone, companyEmail: org.companyEmail, companyAddress: org.address, updatedAt: serverTimestamp()
+          companyName: org.companyName, companyPhone: org.companyPhone, companyEmail: org.companyEmail, companyAddress: org.address, salaryMode: modeOfIndustry(org.industry), updatedAt: serverTimestamp()
         });
         try {
           localStorage.removeItem(REG_KEY);
@@ -3352,7 +3385,7 @@
       const data = Object.fromEntries(ORG_FIELDS.map((key) => [key, get(key)]));
       const signedIn = auth.currentUser;
       data.loginEmail = (signedIn ? signedIn.email : get('loginEmail')).toLowerCase();
-      if (data.companyName.length < 2 || data.adminName.length < 2 || data.country.length < 2 || data.address.length < 3 || data.companyPhone.length < 5 || data.companyEmail.length < 5) {
+      if (!INDUSTRIES.some(([value]) => value === data.industry) || data.companyName.length < 2 || data.adminName.length < 2 || data.country.length < 2 || data.address.length < 3 || data.companyPhone.length < 5 || data.companyEmail.length < 5) {
         showToast(t('regIncomplete'), 'error');
         return;
       }
@@ -3378,6 +3411,7 @@
       }
     }
 
+    const industryOptions = (chosen) => `<option value="">—</option>${INDUSTRIES.map(([value, key]) => `<option value="${value}" ${chosen === value ? 'selected' : ''}>${escapeHtml(t(key))}</option>`).join('')}`;
     const REG_REQUIRED = ['companyName', 'companyEmail', 'companyPhone', 'country', 'address', 'adminName', 'loginEmail', 'password'];
     function regField(name, label, type = 'text', value = '', max = 120) {
       const required = REG_REQUIRED.includes(name);
@@ -3403,7 +3437,11 @@
             ${regField('companyPhone', 'companyPhone', 'tel', v.companyPhone, 40)}
             ${regField('country', 'regCountry', 'text', v.country, 80)}
             <div class="sm:col-span-2">${regField('address', 'companyAddress', 'text', v.address, 300)}</div>
-            ${regField('industry', 'regIndustry', 'text', v.industry, 80)}
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('regIndustry'))} *</label>
+              <select name="industry" required class="glass-input w-full rounded-xl px-4 py-2.5 text-sm">${industryOptions(v.industry)}</select>
+              <p class="text-[11px] text-slate-400 mt-1">${escapeHtml(t('industryHint'))}</p>
+            </div>
             <div>
               <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('regSize'))}</label>
               <select name="companySize" class="glass-input w-full rounded-xl px-4 py-2.5 text-sm">
@@ -3585,10 +3623,45 @@
       .sort((a, b) => a.day - b.day);
     const sumAmount = (list) => list.reduce((s, a) => s + (Number(a.amount) || 0), 0);
 
-    // The same salary formula, for a manager's view of one team member
-    function teamPay(logs, rate, advances, month) {
+    // Two ways to pay: pharmaceutical companies use the formula above, other industries pay a fixed monthly salary.
+    // Every change is kept with the month it started, so older months keep their old figures.
+    const INDUSTRIES = [
+      ['Pharmaceutical', 'indPharma'], ['Retail', 'indRetail'], ['Restaurant or cafe', 'indFood'], ['Factory', 'indFactory'],
+      ['Construction', 'indBuild'], ['Office or services', 'indOffice'], ['Education', 'indEducation'], ['Healthcare', 'indHealth'], ['Other', 'indOther']
+    ];
+    const modeOfIndustry = (industry) => (industry === 'Pharmaceutical' ? 'hourly' : 'monthly');
+    const thisMonth = () => localDay(new Date()).slice(0, 7);
+    const valueAt = (history, month, current) => [...(history || [])].sort((a, b) => a.from.localeCompare(b.from))
+      .filter((h) => h.from <= month).pop() || current;
+    const modeAt = (month) => valueAt(state.settings.modeHistory, month, { mode: state.settings.salaryMode }).mode === 'monthly' ? 'monthly' : 'hourly';
+    const isMonthly = (month = thisMonth()) => modeAt(month) === 'monthly';
+    function payAt(emp, month) {
+      const p = valueAt(emp.payHistory, month, { rate: emp.hourlyRate, monthly: emp.monthlySalary });
+      return { rate: Number(p.rate) || 0, monthly: Number(p.monthly) || 0 };
+    }
+    const payValue = (emp, month = thisMonth()) => payAt(emp, month)[isMonthly(month) ? 'monthly' : 'rate'];
+    const payLabel = (month) => t(isMonthly(month) ? 'monthlySalary' : 'hourlyRate');
+    // A fixed salary is counted from the month the employee was added, never for months still to come
+    function monthGross(emp, month, hours) {
+      if (!isMonthly(month)) return calcSalary(payAt(emp, month).rate, hours);
+      const joined = !emp.createdAt || localDay(emp.createdAt).slice(0, 7) <= month;
+      return month <= thisMonth() && (joined || hours > 0) ? payAt(emp, month).monthly : 0;
+    }
+    // New pay starts in the month the admin chose. Earlier months keep what they had.
+    function newPayHistory(emp, field, value, from) {
+      const key = field === 'monthlySalary' ? 'monthly' : 'rate';
+      const now = { rate: Number(emp.hourlyRate) || 0, monthly: Number(emp.monthlySalary) || 0 };
+      const old = emp.payHistory?.length ? emp.payHistory : [{ from: '0000-00', ...now }];
+      // zero means "never set", so there is no old figure to protect
+      const filled = old.map((h) => ({ ...h, [key]: h[key] || value }));
+      const before = filled.filter((h) => h.from < from);
+      return [...before, { ...valueAt(filled, from, now), from, [key]: value }].map((h) => ({ from: h.from, rate: h.rate || 0, monthly: h.monthly || 0 }));
+    }
+
+    // The same rules, for a manager's view of one team member
+    function teamPay(logs, record, advances, month) {
       const hours = computeShiftsForLogs(logs).filter((sh) => localDay(sh.inLog.timestamp).slice(0, 7) === month).reduce((n, sh) => n + sh.hours, 0);
-      const gross = calcSalary(rate, hours);
+      const gross = monthGross({ hourlyRate: record.rate, monthlySalary: record.monthly, payHistory: record.history, createdAt: record.joined }, month, hours);
       const advance = sumAmount(advances.filter((a) => a.month === month));
       return { hours, gross, advance, net: gross - advance };
     }
@@ -4090,10 +4163,10 @@
                 </div>
                 ${groupFields(emp)}
                 <div>
-                  <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(t('hourlyRate'))} (${escapeHtml(state.settings.currency)})</label>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1">${escapeHtml(payLabel())} (${escapeHtml(state.settings.currency)})</label>
                   ${isEdit
                     ? `<button type="button" id="em-rate-unlock" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm text-start">•••• ${escapeHtml(t('show'))}</button>`
-                    : `<input name="hourlyRate" type="number" min="0" step="0.5" value="0" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />`}
+                    : `<input name="${isMonthly() ? 'monthlySalary' : 'hourlyRate'}" type="number" min="0" step="0.5" value="0" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm" />`}
                 </div>
               </div>
 
@@ -4126,8 +4199,12 @@
       if (rateBtn) rateBtn.onclick = async () => {
         if (!(await askAdminPassword())) return;
         const input = document.createElement('input');
-        Object.assign(input, { name: 'hourlyRate', type: 'number', min: '0', step: '0.5', value: emp.hourlyRate ?? 0, className: 'glass-input w-full rounded-xl px-3.5 py-2.5 text-sm' });
-        rateBtn.replaceWith(input);
+        const field = isMonthly() ? 'monthlySalary' : 'hourlyRate';
+        Object.assign(input, { name: field, type: 'number', min: '0', step: '0.5', value: emp[field] ?? 0, className: 'glass-input w-full rounded-xl px-3.5 py-2.5 text-sm' });
+        const from = document.createElement('label');
+        from.className = 'block text-[11px] text-slate-400 mt-2';
+        from.innerHTML = `${escapeHtml(t('payFrom'))}<input name="payFrom" type="month" required max="${thisMonth()}" value="${thisMonth()}" class="glass-input w-full mt-1 rounded-xl px-3.5 py-2.5 text-sm" />`;
+        rateBtn.replaceWith(input, from);
       };
 
       modalRoot.querySelector('#em-close').onclick = () => { modalRoot.innerHTML = ''; };
@@ -4167,11 +4244,17 @@
           shiftId: String(fd.get('shiftId') || ''),
           locationId: String(fd.get('locationId') || ''),
           ...(fd.has('hourlyRate') ? { hourlyRate: Number(fd.get('hourlyRate')) || 0 } : {}),
+          ...(fd.has('monthlySalary') ? { monthlySalary: Number(fd.get('monthlySalary')) || 0 } : {}),
           maxAdvance: String(fd.get('maxAdvance') ?? '').trim() === '' ? null : Number(fd.get('maxAdvance')),
           active: fd.get('active') === 'on',
           photoDataUrl: tempPhoto,
           updatedAt: serverTimestamp()
         };
+        const field = fd.has('monthlySalary') ? 'monthlySalary' : 'hourlyRate';
+        if (isEdit && fd.has(field) && payload[field] !== (Number(emp[field]) || 0)) {
+          const from = String(fd.get('payFrom') || '') || thisMonth();
+          payload.payHistory = newPayHistory(emp, field, payload[field], from > thisMonth() ? thisMonth() : from);
+        }
         try {
           if (isEdit) {
             await updateDoc(publicDoc('employees', emp.id), payload);
@@ -4422,8 +4505,10 @@
       let payroll = -staff.reduce((s, e) => s + sumAmount(monthAdvances(e.id, monthStr)), 0);
       allShifts.filter((sh) => localDay(sh.inLog.timestamp).slice(0, 7) === monthStr).forEach((sh) => {
         monthHours += sh.hours;
-        payroll += calcSalary(staff.find((e) => e.id === sh.empId)?.hourlyRate, sh.hours);
+        const emp = staff.find((e) => e.id === sh.empId);
+        if (emp && !isMonthly(monthStr)) payroll += calcSalary(payAt(emp, monthStr).rate, sh.hours);
       });
+      if (isMonthly(monthStr)) staff.forEach((e) => { payroll += monthGross(e, monthStr, allShifts.some((sh) => sh.empId === e.id && localDay(sh.inLog.timestamp).slice(0, 7) === monthStr) ? 1 : 0); });
 
       const locale = state.lang === 'ar' ? 'ar-EG' : 'en-GB';
       const week = [6, 5, 4, 3, 2, 1, 0].map((n) => ({ label: daysAgo(n).toLocaleDateString(locale, { weekday: 'short' }), value: rateOn(localDay(daysAgo(n))) }));
@@ -4445,6 +4530,7 @@
 
       return `
         <div class="space-y-3.5">
+          ${industryReminder()}
           ${salaryReminder()}
           <div class="ov">
             <div class="ov-col">
@@ -4649,7 +4735,7 @@
                   <div class="text-xs text-slate-300 space-y-1 bg-slate-900/45 rounded-2xl p-3 border border-white/5">
                     <div class="truncate">✉️ ${escapeHtml(emp.email || '—')}</div>
                     <div dir="ltr" class="${state.lang === 'ar' ? 'text-right' : 'text-left'}">📞 ${escapeHtml(emp.phone || '—')}</div>
-                    <div class="flex items-center justify-between gap-2"><span>💵 ${escapeHtml(masked(emp.id, emp.hourlyRate || 0))} ${escapeHtml(state.settings.currency)}</span>${eyeButton(emp.id)}</div>
+                    <div class="flex items-center justify-between gap-2"><span>💵 ${escapeHtml(masked(emp.id, payValue(emp)))} ${escapeHtml(state.settings.currency)}</span>${eyeButton(emp.id)}</div>
                   </div>
 
                   <div class="flex flex-wrap gap-2">
@@ -4673,16 +4759,17 @@
       const month = state.profile.month;
       const shifts = getMonthShifts(month, emp.id, Number(state.settings.overtimeHoursPerDay) || 8).slice().reverse();
       const hours = shifts.reduce((s, sh) => s + sh.hours, 0);
-      const rate = Number(emp.hourlyRate) || 0;
+      const monthly = isMonthly(month);
+      const rate = payValue(emp, month);
       const advances = monthAdvances(emp.id, month);
-      const gross = calcSalary(rate, hours);
-      return { emp, month, shifts, hours, rate, advances, gross, net: gross - sumAmount(advances) };
+      const gross = monthGross(emp, month, hours);
+      return { emp, month, shifts, hours, rate, monthly, advances, gross, net: gross - sumAmount(advances) };
     }
 
     function renderEmployeePage() {
       const d = profileData();
       if (!d) return `<div class="panel text-center text-slate-400">${escapeHtml(t('noEmployeesYet'))}</div>`;
-      const { emp, month, shifts, hours, rate, advances, gross, net } = d;
+      const { emp, month, shifts, hours, rate, monthly, advances, gross, net } = d;
       const cur = escapeHtml(state.settings.currency);
       const money = (v) => `${escapeHtml(masked(emp.id, v.toFixed(2)))} ${cur}`;
       const [y, m] = month.split('-').map(Number);
@@ -4709,7 +4796,7 @@
               ${renderAvatar(emp.photoDataUrl, emp.name, 'w-12 h-12 text-sm')}
               <div>
                 <div class="font-bold text-lg">${escapeHtml(emp.name)}</div>
-                <div class="text-xs text-slate-400">${escapeHtml(t('rateLabel'))}: ${escapeHtml(masked(emp.id, rate))}</div>
+                <div class="text-xs text-slate-400">${escapeHtml(monthly ? t('monthlySalary') : t('rateLabel'))}: ${escapeHtml(masked(emp.id, rate))}</div>
               </div>
             </div>
             <div class="flex items-center gap-2 no-print">
@@ -4764,7 +4851,7 @@
                 <td class="py-3 px-3">${time(sh.inLog)}</td>
                 <td class="py-3 px-3">${sh.outLog ? time(sh.outLog) : '—'}</td>
                 <td class="py-3 px-3 font-semibold">${sh.hours.toFixed(2)} h</td>
-                <td class="py-3 px-3">${money(calcSalary(rate, sh.hours))}</td>
+                <td class="py-3 px-3">${monthly ? '—' : money(calcSalary(rate, sh.hours))}</td>
                 <td class="py-3 px-3">${trash('data-del-shift', sh.inLog.id)}</td>
               </tr>`).join(''), 'noDays')}
           </section>
@@ -4774,7 +4861,7 @@
     function bindEmployeePage() {
       const d = profileData();
       if (!d) return;
-      const { emp, month, shifts, rate, advances, gross, net } = d;
+      const { emp, month, shifts, rate, monthly, advances, gross, net } = d;
       const confirmDelete = (message, action) => showConfirmModal({
         title: t('delete'), message, confirmText: t('delete'), danger: true,
         onConfirm: async () => {
@@ -4825,7 +4912,7 @@
         const cur = state.settings.currency;
         const clock = (log) => (log ? formatTime(log.timestamp) : '');
         downloadExcel(`WorkTrack-${emp.name}-${month}.xlsx`, ['Day', 'ClockIn', 'ClockOut', 'Hours', 'Amount', 'Currency', 'Note'], [
-          ...[...shifts].reverse().map((sh) => [toDateObj(sh.inLog.timestamp).getDate(), clock(sh.inLog), clock(sh.outLog), sh.hours.toFixed(2), calcSalary(rate, sh.hours).toFixed(2), cur, '']),
+          ...[...shifts].reverse().map((sh) => [toDateObj(sh.inLog.timestamp).getDate(), clock(sh.inLog), clock(sh.outLog), sh.hours.toFixed(2), monthly ? '' : calcSalary(rate, sh.hours).toFixed(2), cur, '']),
           ...advances.map((a) => [a.day, '', '', '', (-a.amount).toFixed(2), cur, `Advance ${a.note || ''}`]),
           ['Month salary', '', '', '', gross.toFixed(2), cur, ''],
           ['Net salary', '', '', '', net.toFixed(2), cur, '']
@@ -5011,7 +5098,7 @@
 
     function salaryFor(emp, month) {
       const hours = getMonthShifts(month, emp.id, Number(state.settings.overtimeHoursPerDay) || 8).reduce((n, sh) => n + sh.hours, 0);
-      const gross = calcSalary(emp.hourlyRate, hours);
+      const gross = monthGross(emp, month, hours);
       const advance = sumAmount(monthAdvances(emp.id, month));
       return { emp, hours, gross, advance, net: gross - advance };
     }
@@ -5026,7 +5113,7 @@
     }
 
     function unsentCount(month) {
-      return state.employees.filter((e) => !wasSent(month, e.id) && salaryFor(e, month).hours > 0).length;
+      return state.employees.filter((e) => !wasSent(month, e.id) && salaryFor(e, month).gross > 0).length;
     }
 
     function waNumber(phone) {
@@ -5054,7 +5141,7 @@
     async function openSendSalaries(month) {
       if (!(await askAdminPassword())) return;
       const root = document.getElementById('modal-root');
-      const rows = state.employees.map((e) => salaryFor(e, month)).filter((r) => r.hours > 0 || r.advance > 0);
+      const rows = state.employees.map((e) => salaryFor(e, month)).filter((r) => r.gross > 0 || r.advance > 0);
       const link = (id, kind, href, label, cls) => href
         ? `<a data-send="${escapeHtml(id)}" href="${escapeHtml(href)}" ${kind === 'wa' ? 'target="_blank" rel="noopener"' : ''} class="flex-1 text-center px-3 py-2 rounded-xl text-xs font-bold ${cls}">${label}</a>`
         : `<span class="flex-1 text-center px-3 py-2 rounded-xl text-xs bg-white/5 text-slate-500">${label} —</span>`;
@@ -5105,6 +5192,13 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
 
+    const chosenIndustry = () => state.settings.industry || (INDUSTRIES.some(([value]) => value === state.org?.industry) ? state.org.industry : '');
+    const industryReminder = () => (state.orgId && state.adminOpen && !state.settings.salaryMode ? `
+        <section class="yellow-card flex flex-wrap items-center justify-between gap-3">
+          <div class="font-bold text-sm">${escapeHtml(t('chooseIndustry'))}</div>
+          <button data-go-industry class="px-4 py-2 rounded-xl text-xs font-bold" style="background:#091a24;color:#fff">${escapeHtml(t('chooseNow'))}</button>
+        </section>` : '');
+
     function salaryReminder() {
       const month = dueMonth();
       const count = month ? unsentCount(month) : 0;
@@ -5129,8 +5223,8 @@
         const overtimeHours = shifts.reduce((s, sh) => s + sh.overtimeHours, 0);
         const totalHours = regularHours + overtimeHours;
         const openCount = shifts.filter((sh) => sh.open).length;
-        const rate = Number(emp.hourlyRate) || 0;
-        const gross = calcSalary(rate, totalHours);
+        const rate = payValue(emp, month);
+        const gross = monthGross(emp, month, totalHours);
         const advance = sumAmount(monthAdvances(emp.id, month));
         const salary = gross - advance;
         return { advance, emp, shiftsCount: shifts.length, regularHours, overtimeHours, totalHours, openCount, rate, salary };
@@ -5175,7 +5269,7 @@
                     <th class="py-3 px-4 text-start">${escapeHtml(t('shifts'))}</th>
                     <th class="py-3 px-4 text-start">${escapeHtml(t('regularHours'))}</th>
                     <th class="py-3 px-4 text-start">${escapeHtml(t('overtimeHours'))}</th>
-                    <th class="py-3 px-4 text-start">${escapeHtml(t('hourlyRate'))}</th>
+                    <th class="py-3 px-4 text-start">${escapeHtml(payLabel(month))}</th>
                     <th class="py-3 px-4 text-start">${escapeHtml(t('advances'))}</th>
                     <th class="py-3 px-4 text-start">${escapeHtml(t('netSalary'))}</th>
                   </tr>
@@ -5258,8 +5352,10 @@
       if (tab === 'payroll') body = `
         <div class="p-4 rounded-2xl bg-white/5">
           <div class="text-xs text-slate-400">🔒 ${escapeHtml(t('formulaTitle'))}</div>
-          <div class="text-sm font-bold mt-1">${escapeHtml(t('formulaText'))}</div>
+          <div class="text-sm font-bold mt-1">${escapeHtml(t(isMonthly() ? 'formulaMonthly' : 'formulaText'))}</div>
         </div>
+        ${state.orgId ? `${field('regIndustry', `<select name="industry" class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm">${industryOptions(chosenIndustry())}</select>`)}
+        <p class="text-[11px] text-slate-400">${escapeHtml(t('industryHint'))}</p>` : ''}
         ${check('allowAdvances', 'allowAdvances', s.allowAdvances !== false)}
         ${check('kioskAdvance', 'kioskAdvance', s.kioskAdvance)}
         ${field('maxAdvanceDefault', input('maxAdvance', 'number', s.maxAdvance, 'min="0" step="0.01"'))}
@@ -5373,6 +5469,17 @@
       if (section === 'payroll') data = { allowAdvances: on('allowAdvances'), kioskAdvance: on('kioskAdvance'), maxAdvance: text('maxAdvance') === '' ? null : Number(text('maxAdvance')) };
       if (section === 'scanner') data = { scanCooldownSeconds: Number(text('scanCooldownSeconds')) || 10, autoLockMinutes: Number(text('autoLockMinutes')) || 3, soundEnabled: on('soundEnabled'), vibrationEnabled: on('vibrationEnabled'), showScanPhoto: on('showScanPhoto') };
 
+      // The industry decides how salaries are worked out, from this month on
+      const industry = section === 'payroll' && state.orgId ? text('industry') : '';
+      if (industry) {
+        const mode = modeOfIndustry(industry), month = thisMonth(), now = isMonthly() ? 'monthly' : 'hourly';
+        if (mode !== now && !window.confirm(t(mode === 'monthly' ? 'toMonthly' : 'toHourly'))) return;
+        const old = state.settings.modeHistory?.length ? state.settings.modeHistory : [{ from: '0000-00', mode: now }];
+        data.industry = industry;
+        data.salaryMode = mode;
+        if (mode !== now) data.modeHistory = [...old.filter((h) => h.from < month), { from: month, mode }];
+      }
+
       try {
         await setDoc(publicDoc('settings', 'company'), { ...data, updatedAt: serverTimestamp(), updatedBy: auth.currentUser?.email || '' }, { merge: true });
         if (state.orgId && section === 'company') {
@@ -5382,6 +5489,7 @@
           });
           if (Object.keys(profile).length) cloudUpdate(doc(db, 'organizations', state.orgId), profile).catch(() => {});
         }
+        if (industry) cloudUpdate(doc(db, 'organizations', state.orgId), { industry }).catch(() => {});
         showToast(t('settingsSaved'), 'success');
       } catch (err) {
         showToast(err.message, 'error');
@@ -5397,7 +5505,7 @@
       const sheet = (name, rows) => XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), name);
       const nameOf = (id) => state.employees.find((e) => e.id === id)?.name || id;
       const month = localDay(new Date()).slice(0, 7);
-      sheet('Employees', state.employees.map((e) => ({ Name: e.name, Phone: e.phone || '', Email: e.email || '', HourlyRate: Number(e.hourlyRate || 0), MaxAdvance: e.maxAdvance ?? '', Active: e.active === false ? 'No' : 'Yes' })));
+      sheet('Employees', state.employees.map((e) => ({ Name: e.name, Phone: e.phone || '', Email: e.email || '', HourlyRate: Number(e.hourlyRate || 0), MonthlySalary: Number(e.monthlySalary || 0), MaxAdvance: e.maxAdvance ?? '', Active: e.active === false ? 'No' : 'Yes' })));
       sheet('Attendance', state.attendance.map((l) => ({ Employee: l.employeeName, Date: localDay(l.timestamp), Time: toDateObj(l.timestamp).toLocaleTimeString('en-GB'), Type: String(l.type).toUpperCase(), Source: l.source || '', Note: l.adminNote || '' })));
       sheet('Advances', state.advances.map((a) => ({ Employee: nameOf(a.employeeUid), Month: a.month, Day: a.day, Amount: a.amount, Note: a.note || '' })));
       sheet(`Payroll ${month}`, state.employees.map((e) => { const r = salaryFor(e, month); return { Employee: e.name, Hours: Number(r.hours.toFixed(2)), Salary: Number(r.gross.toFixed(2)), Advances: r.advance, Net: Number(r.net.toFixed(2)) }; }));
@@ -6112,6 +6220,7 @@
                 onConfirm: async () => {
                   if (!(await askAdminPassword())) return;
                   for (const p of approvedPhones().filter((x) => x.employeeId === emp.id)) await revokePhone(p.id);
+                  if (state.orgId) await deleteDoc(publicDoc('managers', emp.id));
                   await deleteDoc(publicDoc('employees', emp.id));
                   showToast('Employee removed.', 'warning');
                 }
@@ -6238,12 +6347,12 @@
               const shifts = getMonthShifts(state.payrollFilter.month, emp.id, otLimit);
               const reg = shifts.reduce((s, sh) => s + sh.regularHours, 0);
               const ot = shifts.reduce((s, sh) => s + sh.overtimeHours, 0);
-              const rate = Number(emp.hourlyRate) || 0;
-              const gross = calcSalary(rate, reg + ot);
+              const rate = payValue(emp, state.payrollFilter.month);
+              const gross = monthGross(emp, state.payrollFilter.month, reg + ot);
               const adv = sumAmount(monthAdvances(emp.id, state.payrollFilter.month));
               return [emp.name, emp.email, emp.phone, shifts.length, reg.toFixed(2), ot.toFixed(2), rate.toFixed(2), gross.toFixed(2), adv.toFixed(2), (gross - adv).toFixed(2), state.settings.currency];
             });
-            const headers = ['Name', 'Email', 'Phone', 'Shifts', 'RegularHrs', 'OvertimeHrs', 'Rate', 'Salary', 'Advances', 'NetSalary', 'Currency'];
+            const headers = ['Name', 'Email', 'Phone', 'Shifts', 'RegularHrs', 'OvertimeHrs', isMonthly(state.payrollFilter.month) ? 'MonthlySalary' : 'Rate', 'Salary', 'Advances', 'NetSalary', 'Currency'];
             const file = `WorkTrack-Payroll-${state.payrollFilter.month}`;
             if (excel) downloadExcel(`${file}.xlsx`, headers, rows, [3, 4, 5, 6, 7, 8, 9]);
             else downloadCsv(`${file}.csv`, headers, rows);
@@ -6392,7 +6501,7 @@
     // Messages, alert settings and attendance checks live in hub.js; the app still works if it cannot load
     let hub = null;
     function startHub() {
-      import('./hub.js?v=2').then(({ createHub }) => {
+      import('./hub.js?v=3').then(({ createHub }) => {
         hub = createHub(() => ({
           db, lang: state.lang, orgId: state.orgId, role: state.role, adminOpen: state.adminOpen, phoneMode: state.phoneMode,
           uid: auth.currentUser?.uid, employee: state.currentEmployee, employees: state.employees, attendance: state.attendance, settings: state.settings,
@@ -6408,6 +6517,7 @@
         const send = e.target.closest('[data-send-month]');
         if (send && state.adminOpen) openSendSalaries(send.dataset.sendMonth);
         if (e.target.closest('#cal-reminder-btn')) downloadReminder();
+        if (e.target.closest('[data-go-industry]') && state.adminOpen) { state.adminTab = 'settings'; state.settingsTab = 'payroll'; render(); }
       });
       setupSwipe();
       document.addEventListener('click', (e) => {

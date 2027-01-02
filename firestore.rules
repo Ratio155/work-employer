@@ -159,7 +159,8 @@ service cloud.firestore {
     function isBlocked(orgId, id) { return exists(blockPath(orgId, id)) && get(blockPath(orgId, id)).data.blocked == true; }
     // A connected, not removed phone of this company
     function isPhone(orgId) {
-      return signedIn() && exists(devicePath(orgId, request.auth.uid))
+      // (no separate exists(): a missing record fails the check anyway, and Firebase limits lookups per request)
+      return signedIn()
         && get(devicePath(orgId, request.auth.uid)).data.status == 'approved'
         && !isBlocked(orgId, get(devicePath(orgId, request.auth.uid)).data.employeeId);
     }
@@ -190,16 +191,20 @@ service cloud.firestore {
     function managerPath(orgId, id) { return /databases/$(database)/documents/organizations/$(orgId)/managers/$(id); }
     function managerData(orgId) { return get(managerPath(orgId, phoneEmployee(orgId))).data; }
     function employeeData(orgId, id) { return get(/databases/$(database)/documents/organizations/$(orgId)/employees/$(id)).data; }
+    // Firebase allows only 10 record lookups per request, so this stays small. The company app removes the
+    // role when an employee is suspended or deleted.
     function isManager(orgId) {
-      return isPhone(orgId) && companyActive(orgId) && exists(managerPath(orgId, phoneEmployee(orgId)))
-        && employeeData(orgId, phoneEmployee(orgId)).get('active', true) != false;
+      return isPhone(orgId) && companyActive(orgId) && managerData(orgId).allTeam is bool;
     }
     // "the whole company", or only the manager's own department
     function inScope(orgId, department) {
       let m = managerData(orgId);
       return m.allTeam == true || (m.department != '' && department == m.department);
     }
-    function inTeam(orgId, id) { return inScope(orgId, employeeData(orgId, id).get('department', '')); }
+    function inTeam(orgId, id) {
+      let m = managerData(orgId);
+      return m.allTeam == true || (m.department != '' && employeeData(orgId, id).get('department', '') == m.department);
+    }
     function validSite() {
       let d = request.resource.data;
       return d.keys().hasOnly(['name', 'address', 'lat', 'lng', 'radius', 'restrict', 'active', 'departments'])
@@ -395,7 +400,7 @@ service cloud.firestore {
                 && request.resource.data.name == get(/databases/$(database)/documents/organizations/$(orgId)/employees/$(request.resource.data.senderId)).data.name)
               || (threadId == 'announcements' && isManager(orgId) && managerData(orgId).announce == true
                 && request.resource.data.from == 'manager' && request.resource.data.senderId == phoneEmployee(orgId)
-                && request.resource.data.name == employeeData(orgId, phoneEmployee(orgId)).name));
+                && request.resource.data.name == managerData(orgId).name));
           allow delete: if companyOpen(orgId);
         }
       }
@@ -414,10 +419,10 @@ service cloud.firestore {
             || (isManager(orgId) && inTeam(orgId, employeeId));
           allow create: if validMessage() && isPhone(orgId) && companyActive(orgId)
             && request.resource.data.senderId == phoneEmployee(orgId)
-            && request.resource.data.name == employeeData(orgId, phoneEmployee(orgId)).name
-            && ((request.resource.data.from == 'employee' && phoneEmployee(orgId) == employeeId)
+            && ((request.resource.data.from == 'employee' && phoneEmployee(orgId) == employeeId
+                && request.resource.data.name == employeeData(orgId, employeeId).name)
               || (request.resource.data.from == 'manager' && phoneEmployee(orgId) != employeeId
-                && isManager(orgId) && inTeam(orgId, employeeId)));
+                && isManager(orgId) && request.resource.data.name == managerData(orgId).name && inTeam(orgId, employeeId)));
         }
       }
 
@@ -425,7 +430,8 @@ service cloud.firestore {
       match /managers/{employeeId} {
         allow read: if companyOpen(orgId) || (isPhone(orgId) && companyActive(orgId) && phoneEmployee(orgId) == employeeId);
         allow create, update: if companyOpen(orgId)
-          && request.resource.data.keys().hasOnly(['allTeam', 'department', 'payroll', 'locations', 'announce', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['name', 'allTeam', 'department', 'payroll', 'locations', 'announce', 'updatedAt'])
+          && text(request.resource.data, 'name', 0, 120)
           && request.resource.data.allTeam is bool && request.resource.data.payroll is bool
           && request.resource.data.locations is bool && request.resource.data.announce is bool
           && text(request.resource.data, 'department', 0, 80);
