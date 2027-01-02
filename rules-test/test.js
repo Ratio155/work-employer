@@ -473,7 +473,7 @@ await test('setup: a team for the manager tests', () => seed(async (db) => {
     await setDoc(doc(db, `${C}/advances/m-${id}`), { employeeUid: id, month: '2027-01', amount: 5 });
   }
 }));
-const sales = { allTeam: false, department: 'Sales', payroll: false, locations: false, announce: false };
+const sales = { name: 'Sam', allTeam: false, department: 'Sales', payroll: false, locations: false, announce: false };
 const att = (db, id) => getDocs(query(collection(db, `${C}/attendance`), where('employeeUid', '==', id)));
 const adv = (db, id) => getDocs(query(collection(db, `${C}/advances`), where('employeeUid', '==', id)));
 const team = (db) => getDocs(query(collection(db, `${C}/directory`), where('department', '==', 'Sales')));
