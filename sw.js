@@ -20,7 +20,7 @@ self.addEventListener('install', (event) => {
     const cache = await caches.open(CACHE);
     await Promise.all([
       save(cache, self.registration.scope, 'same-origin'),
-      save(cache, `${self.registration.scope}hub.js?v=1`, 'same-origin'),
+      save(cache, `${self.registration.scope}hub.js?v=2`, 'same-origin'),
       ...SCRIPTS.map((url) => save(cache, url, 'no-cors')),
       ...MODULES.map((url) => save(cache, url, 'cors'))
     ]);

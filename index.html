@@ -632,6 +632,7 @@
         fullName: 'Full Name',
         phone: 'Phone Number',
         jobTitle: 'Job Title / Department',
+        managerRole: 'Manager role',
         hourlyRate: 'Rate (rate × hours ÷ 26)',
         adminPwTitle: 'Admin password',
         applyPhoto: 'Your photo (optional)',
@@ -1063,6 +1064,7 @@
         fullName: 'الاسم الكامل',
         phone: 'رقم الهاتف',
         jobTitle: 'المسمى الوظيفي / القسم',
+        managerRole: 'صلاحيات المدير',
         hourlyRate: 'السعر (السعر × الساعات ÷ ٢٦)',
         adminPwTitle: 'كلمة مرور المدير',
         applyPhoto: 'صورتك (اختياري)',
@@ -1512,6 +1514,7 @@
       employees: [],
       attendance: [],
       advances: [],
+      managers: [],
       profile: { id: null, month: '' },
       settings: {
         companyName: 'WorkTrack',
@@ -2040,6 +2043,7 @@
       state.employees = [];
       state.attendance = [];
       state.advances = [];
+      state.managers = [];
       state.currentEmployee = null;
     }
 
@@ -2095,6 +2099,7 @@
         state.employees = [];
         state.attendance = [];
         state.advances = [];
+        state.managers = [];
         state.role = 'blocked';
         render();
       };
@@ -2133,9 +2138,10 @@
       const listen = listenInto(target);
       listen(publicDoc('settings', 'company'), onSettings, 'Settings');
       listen(publicDoc('settings', 'kiosk'), onSettings, 'Kiosk PIN');
-      listen(publicCol('employees'), (snap) => { state.employees = rows(snap).sort(byName); reportUsage(snap); syncLoginEmails(); syncDirectory(); render(); }, 'Employees');
+      listen(publicCol('employees'), (snap) => { state.employees = rows(snap).sort(byName); reportUsage(snap); syncLoginEmails(); syncDirectory(); syncPayrates(); render(); }, 'Employees');
       listen(publicCol('attendance'), (snap) => { state.attendance = rows(snap).sort(newestFirst); render(); }, 'Attendance');
       listen(publicCol('advances'), (snap) => { state.advances = rows(snap); render(); }, 'Advances');
+      if (state.orgId) listen(publicCol('managers'), (snap) => { state.managers = rows(snap); syncPayrates(); render(); }, 'Managers');
       if (state.orgId) listen(publicCol('employeeDevices'), (snap) => { state.phones = rows(snap); render(); }, 'Phones');
       if (state.orgId) listen(query(publicCol('deviceRequests'), where('status', '==', 'pending')), (snap) => {
         const next = rows(snap);
@@ -2247,6 +2253,20 @@
       });
     }
 
+    // Hourly rates are copied for managers only when the company admin allowed one to see salaries
+    const rateCache = new Map();
+    function syncPayrates() {
+      const orgId = state.orgId;
+      if (!orgId || !(state.managers || []).some((m) => m.payroll)) return;
+      state.employees.forEach((e) => {
+        const rate = Number(e.hourlyRate) || 0;
+        if (rateCache.get(`${orgId}/${e.id}`) === rate) return;
+        rateCache.set(`${orgId}/${e.id}`, rate);
+        cloudSet(publicDoc('payrates', e.id), { rate })
+          .catch((err) => { rateCache.delete(`${orgId}/${e.id}`); console.warn('Pay rates', err); });
+      });
+    }
+
     // Copy of names and contacts (never salary or QR codes) so the platform can support your users
     const directoryCache = new Map();
     let directoryCleaned = '';
@@ -2255,7 +2275,7 @@
       if (!orgId) return;
       const clip = (value, max) => String(value || '').slice(0, max);
       state.employees.forEach((e) => {
-        const entry = { name: clip(e.name, 120), email: clip(e.email, 160), phone: clip(e.phone, 40), jobTitle: clip(e.jobTitle || e.position, 80), active: e.active !== false };
+        const entry = { name: clip(e.name, 120), email: clip(e.email, 160), phone: clip(e.phone, 40), jobTitle: clip(e.jobTitle || e.position, 80), department: clip(e.department, 80), active: e.active !== false };
         const mark = JSON.stringify(entry);
         if (directoryCache.get(`${orgId}/${e.id}`) === mark) return;
         directoryCache.set(`${orgId}/${e.id}`, mark);
@@ -3254,6 +3274,7 @@
             state.employees = [];
             state.attendance = [];
             state.advances = [];
+            state.managers = [];
             state.role = 'locked';
           }
         }
@@ -3563,6 +3584,14 @@
       .filter((a) => a.employeeUid === empId && a.month === month)
       .sort((a, b) => a.day - b.day);
     const sumAmount = (list) => list.reduce((s, a) => s + (Number(a.amount) || 0), 0);
+
+    // The same salary formula, for a manager's view of one team member
+    function teamPay(logs, rate, advances, month) {
+      const hours = computeShiftsForLogs(logs).filter((sh) => localDay(sh.inLog.timestamp).slice(0, 7) === month).reduce((n, sh) => n + sh.hours, 0);
+      const gross = calcSalary(rate, hours);
+      const advance = sumAmount(advances.filter((a) => a.month === month));
+      return { hours, gross, advance, net: gross - advance };
+    }
 
     function getMonthLogs(monthStr, empId = null) {
       return state.attendance.filter((l) => {
@@ -4629,6 +4658,7 @@
                     <button data-edit-emp="${escapeHtml(emp.id)}" class="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 transition" title="${escapeHtml(t('edit'))}">${ICONS.edit}</button>
                     <button data-regen-qr="${escapeHtml(emp.id)}" class="p-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 transition" title="${escapeHtml(t('regenQr'))}">${ICONS.refresh}</button>
                     <button data-toggle-emp="${escapeHtml(emp.id)}" class="p-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 transition" title="${escapeHtml(t('activeStatus'))}">${emp.active !== false ? ICONS.lock : ICONS.unlock}</button>
+                    ${state.orgId ? `<button data-manager-emp="${escapeHtml(emp.id)}" class="px-2.5 py-2 rounded-xl text-xs font-bold ${(state.managers || []).some((m) => m.id === emp.id) ? 'bg-amber-500 text-white' : 'bg-amber-500/15 text-amber-300'}" title="${escapeHtml(t('managerRole'))}">★</button>` : ''}
                     ${state.orgId ? `<button data-phone-emp="${escapeHtml(emp.id)}" class="px-2.5 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-bold" title="${escapeHtml(t('connectPhone'))}">📱</button>` : ''}
                     <button data-del-emp="${escapeHtml(emp.id)}" class="p-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 transition" title="${escapeHtml(t('delete'))}">${ICONS.trash}</button>
                   </div>
@@ -6042,6 +6072,12 @@
               if (emp) openEmployeeModal(emp);
             };
           });
+          document.querySelectorAll('[data-manager-emp]').forEach((b) => {
+            b.onclick = () => {
+              const emp = state.employees.find((x) => x.id === b.dataset.managerEmp);
+              if (emp) hub?.editManager(emp);
+            };
+          });
           document.querySelectorAll('[data-regen-qr]').forEach((b) => {
             b.onclick = () => {
               const emp = state.employees.find((x) => x.id === b.dataset.regenQr);
@@ -6356,11 +6392,11 @@
     // Messages, alert settings and attendance checks live in hub.js; the app still works if it cannot load
     let hub = null;
     function startHub() {
-      import('./hub.js?v=1').then(({ createHub }) => {
+      import('./hub.js?v=2').then(({ createHub }) => {
         hub = createHub(() => ({
           db, lang: state.lang, orgId: state.orgId, role: state.role, adminOpen: state.adminOpen, phoneMode: state.phoneMode,
           uid: auth.currentUser?.uid, employee: state.currentEmployee, employees: state.employees, attendance: state.attendance, settings: state.settings,
-          companyName: state.settings.companyName || state.org?.companyName, isLate
+          companyName: state.settings.companyName || state.org?.companyName, isLate, locations: state.locations, teamPay
         }), { onTeamChat: (teamChat) => saveGroups({ teamChat }) });
         hub.sync();
       }).catch((err) => console.warn('Messages are unavailable', err));

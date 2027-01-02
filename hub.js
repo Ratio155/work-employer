@@ -1,7 +1,16 @@
 // Messages, announcements, alert settings and attendance checks. Used by the app and the Owner page.
-import { collection, doc, query, orderBy, limit, onSnapshot, writeBatch, setDoc, deleteDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+import { collection, doc, query, orderBy, limit, onSnapshot, writeBatch, setDoc, deleteDoc, serverTimestamp, getDoc, getDocs, addDoc, updateDoc, where as whereIs } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
 const AR = {
+  'My team': 'فريقي', 'My team manager': 'مدير فريقي', 'Company admin': 'إدارة الشركة', 'Manager role': 'صلاحيات المدير',
+  'Make this employee a manager': 'اجعل هذا الموظف مديرًا', 'Which employees?': 'أي موظفين؟', 'Everyone in the company': 'كل موظفي الشركة', 'Only this department': 'هذا القسم فقط',
+  'Choose a department for this employee first (edit the employee).': 'اختر قسمًا لهذا الموظف أولاً (عدّل بيانات الموظف).',
+  'Can see salaries and advances of the team': 'يرى رواتب وسلف الفريق', 'Can add and switch work places': 'يضيف أماكن العمل ويشغلها', 'Can post announcements': 'ينشر إعلانات',
+  'A manager always sees the team attendance and can message them. They cannot edit employees, attendance or salaries.': 'المدير يرى دائمًا حضور الفريق ويمكنه مراسلتهم، ولا يستطيع تعديل الموظفين أو الحضور أو الرواتب.',
+  'The manager uses their own connected phone.': 'يستخدم المدير هاتفه المربوط.', Save: 'حفظ', Saved: 'تم الحفظ', 'Could not save.': 'تعذر الحفظ.', 'Could not load.': 'تعذر التحميل.', Loading: 'جارٍ التحميل',
+  'No team members yet.': 'لا يوجد أعضاء في الفريق بعد.', Message: 'مراسلة', 'Working now': 'يعمل الآن', 'Not clocked in': 'لم يسجل حضورًا', 'This month': 'هذا الشهر', Salary: 'الراتب', Advances: 'السلف', Net: 'الصافي',
+  'Last records': 'آخر التسجيلات', In: 'حضور', Out: 'انصراف', 'Work places': 'أماكن العمل', On: 'مفعل', Off: 'متوقف', 'Add a work place': 'إضافة مكان عمل', Name: 'الاسم', 'Distance in metres': 'المسافة بالمتر',
+  'Only allow clock in inside this distance': 'السماح بالحضور داخل هذه المسافة فقط', 'Use my position now': 'استخدم موقعي الآن', 'Position taken': 'تم تحديد الموقع', 'Could not get your position.': 'تعذر تحديد موقعك.',
   Messages: 'الرسائل', Announcements: 'الإعلانات', 'Team chat': 'محادثة الفريق', Manager: 'المدير', 'Platform support': 'دعم المنصة',
   Checks: 'المراجعة', Alerts: 'التنبيهات', Close: 'إغلاق', Back: 'رجوع', Send: 'إرسال', 'Write a message': 'اكتب رسالة', 'Attach a file': 'إرفاق ملف',
   'Search messages': 'ابحث في الرسائل', 'No messages yet.': 'لا توجد رسائل بعد.', Read: 'تمت القراءة', Sent: 'تم الإرسال', Delete: 'حذف', 'Delete this message?': 'حذف هذه الرسالة؟',
@@ -70,6 +79,7 @@ const CSS = `
 .wt-chat .wt-msg button{font-size:10px;padding:0 6px;background:none;opacity:.7;text-decoration:underline}
 .wt-write{display:flex;gap:6px;align-items:flex-end}.wt-write textarea{flex:1;min-width:0;resize:none}
 .wt-chat input,.wt-chat textarea{font:inherit;color:inherit;background:rgba(127,170,195,.14);border:1px solid rgba(127,170,195,.3);border-radius:10px;padding:8px 10px}
+.wt-form{display:flex;flex-direction:column;gap:8px}.wt-hub hr{border:0;border-top:1px solid rgba(127,170,195,.3)}
 .wt-hub label{display:flex;align-items:center;gap:10px;padding:9px 0}.wt-hub input[type=range]{flex:1}
 .wt-cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wt-card{background:rgba(127,170,195,.14);border-radius:14px;padding:10px 12px}.wt-card b{display:block;font-size:21px}.wt-card small,.wt-note{opacity:.7;font-size:12px}
 .wt-bars{display:flex;align-items:flex-end;gap:2px;height:90px;margin:8px 0}.wt-bars i{flex:1;background:#8ad1fa;border-radius:3px 3px 0 0;min-height:2px}
@@ -235,9 +245,13 @@ export function insights({ employees, attendance, isLate }, now = Date.now()) {
 export function createHub(getContext, { onTeamChat } = {}) {
   addStyles();
   let key = '', watchers = [], stopChat = null, panel = null, button = null, threads = {}, where = null, tab = 'chats', c = null;
+  // manager: what this employee may do; team: the people they may see; person: the member open in "My team"
+  let manager = null, team = [], teamWatchers = [], person = null;
+  const org = (...path) => [c.db, 'organizations', c.orgId, ...path];
+  const stopTeam = () => { teamWatchers.forEach((s) => s()); teamWatchers = []; team = []; person = null; Object.keys(threads).forEach((k) => { if (k.startsWith('mt-')) delete threads[k]; }); };
   const t = (k) => (c?.lang === 'ar' && AR[k]) || k;
-  const close = () => { stopChat?.(); stopChat = null; panel?.remove(); panel = null; where = null; };
-  const stop = () => { close(); watchers.forEach((s) => s()); watchers = []; threads = {}; button?.remove(); button = null; };
+  const close = () => { stopChat?.(); stopChat = null; panel?.remove(); panel = null; where = null; if (tab === 'form') tab = 'chats'; };
+  const stop = () => { close(); stopTeam(); manager = null; watchers.forEach((s) => s()); watchers = []; threads = {}; button?.remove(); button = null; };
 
   // Which person is using the panel, and which conversations they get
   function who() {
@@ -257,18 +271,23 @@ export function createHub(getContext, { onTeamChat } = {}) {
       { id: 'team', title: t('Team chat'), local: true, off: c.settings?.teamChat === false }
     ];
     if (role === 'employee') {
-      return [{ id: c.employee.id, title: t('Manager'), mine: 'readUser', peer: 'readAdmin' }, ...shared.filter((x) => !x.off)];
+      const own = threads.mgr?.lastAt ? [{ id: 'mgr', path: ['organizations', c.orgId, 'managerThreads', c.employee.id], title: t('My team manager'), mine: 'readUser', peer: 'readMgr', from: 'employee' }] : [];
+      const theirs = team.map((m) => memberChat(m)).filter((x) => threads[x.id]?.lastAt);
+      return [{ id: c.employee.id, title: t('Company admin'), mine: 'readUser', peer: 'readAdmin' }, ...own, ...theirs,
+        ...shared.filter((x) => !x.off).map((x) => (x.id === 'announcements' && manager?.announce ? { ...x, from: 'manager' } : x))];
     }
     const people = c.employees.filter((e) => e.active !== false)
       .map((e) => ({ id: e.id, title: e.name, mine: 'readAdmin', peer: 'readUser' }))
       .sort((a, b) => ms(threads[b.id]?.lastAt) - ms(threads[a.id]?.lastAt));
     return [...shared, support, ...people];
   }
+  const memberChat = (m) => ({ id: `mt-${m.id}`, path: ['organizations', c.orgId, 'managerThreads', m.id], title: m.name, mine: 'readMgr', peer: 'readUser', from: 'manager' });
   const me = () => who() === 'employee' ? 'employee' : 'admin';
+  const sender = (x) => x?.from || me();
   const localKey = (id) => `wt-read-${c.orgId}-${c.uid}-${id}`;
   function unread(x) {
     const data = threads[x.id];
-    if (!data?.lastAt || data.lastFrom === me() && (who() !== 'employee' || x.id !== 'team')) return false;
+    if (!data?.lastAt || data.lastFrom === sender(x) && (who() !== 'employee' || !x.local)) return false;
     return ms(data.lastAt) > (x.local ? Number(store.get(localKey(x.id))) || 0 : ms(data[x.mine]));
   }
   function badge() {
@@ -283,11 +302,9 @@ export function createHub(getContext, { onTeamChat } = {}) {
     const now = ms(data?.lastAt);
     known.set(id, now);
     threads[id] = data || {};
-    const someoneElse = data?.lastFrom !== me() || (who() === 'employee' && id === 'team');
-    if (before !== undefined && now > before && someoneElse && where !== id) {
-      const x = conversations().find((v) => v.id === id);
-      if (x && !x.off) notify(x.title, t('New message'));
-    }
+    const x = conversations().find((v) => v.id === id);
+    const someoneElse = data?.lastFrom !== sender(x) || (who() === 'employee' && !!x?.local);
+    if (before !== undefined && now > before && someoneElse && where !== id && x && !x.off) notify(x.title, t('New message'));
     badge();
     if (panel && !where && tab === 'chats') draw();
   }
@@ -303,13 +320,41 @@ export function createHub(getContext, { onTeamChat } = {}) {
         first.done = true;
       }, () => {}));
     }
-    if (role === 'employee') [c.employee.id, 'announcements', 'team'].forEach((id) => one(id, ...base(), id));
+    if (role === 'employee') {
+      [c.employee.id, 'announcements', 'team'].forEach((id) => one(id, ...base(), id));
+      one('mgr', 'organizations', c.orgId, 'managerThreads', c.employee.id);
+      watchers.push(onSnapshot(doc(...org('managers', c.employee.id)), (s) => setManager(s.exists() ? s.data() : null), () => setManager(null)));
+    }
+  }
+
+  function setManager(data) {
+    const changed = JSON.stringify(data) !== JSON.stringify(manager);
+    if (!changed) return;
+    stopTeam(); manager = data;
+    if (manager && (manager.allTeam || manager.department)) {
+      const people = collection(...org('directory'));
+      teamWatchers.push(onSnapshot(manager.allTeam ? people : query(people, whereIs('department', '==', manager.department)), (snap) => {
+        const next = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((m) => m.id !== c.employee.id && m.active !== false)
+          .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        next.filter((m) => !team.some((o) => o.id === m.id)).forEach((m) => {
+          teamWatchers.push(onSnapshot(doc(...org('managerThreads', m.id)), (s) => arrived(`mt-${m.id}`, s.data({ serverTimestamps: 'estimate' })), () => {}));
+        });
+        team = next;
+        if (panel && !where && tab === 'team' && !person) draw();
+      }, () => {}));
+    }
+    if (!manager && tab === 'team') tab = 'chats';
+    if (panel) { where = null; draw(); }
+    badge();
   }
 
   function draw() {
     const role = who();
-    const tabs = role === 'admin' ? [['chats', 'Messages'], ['checks', 'Checks'], ['alerts', 'Alerts']] : [['chats', 'Messages'], ['alerts', 'Alerts']];
-    const x = where && conversations().find((v) => v.id === where);
+    const tabs = role === 'admin' ? [['chats', 'Messages'], ['checks', 'Checks'], ['alerts', 'Alerts']]
+      : [['chats', 'Messages'], ...(role === 'employee' && manager ? [['team', 'My team']] : []), ['alerts', 'Alerts']];
+    const member = where?.startsWith('mt-') && team.find((m) => `mt-${m.id}` === where);
+    if (!tabs.some((v) => v[0] === tab)) tab = 'chats';
+    const x = where && (member ? memberChat(member) : conversations().find((v) => v.id === where));
     stopChat?.(); stopChat = null;
     panel.dir = c.lang === 'ar' ? 'rtl' : 'ltr';
     panel.innerHTML = `<div class="wt-top">${x ? `<button data-back aria-label="${esc(t('Back'))}">${c.lang === 'ar' ? '→' : '←'}</button>` : ''}<h2>${esc(x ? x.title : t(tabs.find((v) => v[0] === tab)[1]))}</h2><button data-close aria-label="${esc(t('Close'))}">✕</button></div>
@@ -317,13 +362,13 @@ export function createHub(getContext, { onTeamChat } = {}) {
     panel.querySelector('[data-close]').onclick = close;
     const back = panel.querySelector('[data-back]');
     if (back) back.onclick = () => { where = null; draw(); badge(); };
-    panel.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => { tab = b.dataset.view; draw(); }; });
+    panel.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => { tab = b.dataset.view; person = null; draw(); }; });
     const body = panel.querySelector('.wt-body');
     if (x) {
       const employee = role === 'employee';
       stopChat = chat(body, {
-        db: c.db, t, path: x.path || [...base(), x.id], from: employee ? 'employee' : 'admin', senderId: employee ? c.employee.id : c.uid,
-        name: employee ? c.employee.name : (c.companyName || 'Manager'), canWrite: !(x.off || employee && x.id === 'announcements'), note: x.off ? 'Team chat is turned off.' : undefined,
+        db: c.db, t, path: x.path || [...base(), x.id], from: employee ? sender(x) : 'admin', senderId: employee ? c.employee.id : c.uid,
+        name: employee ? c.employee.name : (c.companyName || 'Manager'), canWrite: !(x.off || employee && x.id === 'announcements' && !manager?.announce), note: x.off ? 'Team chat is turned off.' : undefined,
         canDelete: !employee && x.id !== 'support', readField: x.mine, peerField: x.peer, localRead: x.local ? localKey(x.id) : '', onRead: badge,
         meta: x.id === 'support' ? { companyName: String(c.companyName || '').slice(0, 120) } : {}
       });
@@ -336,7 +381,116 @@ export function createHub(getContext, { onTeamChat } = {}) {
       const team = body.querySelector('[data-team]');
       if (team) team.onchange = () => onTeamChat?.(team.checked);
     } else if (tab === 'alerts') drawAlerts(body);
+    else if (tab === 'team') (person ? drawPerson(body, person) : drawTeam(body));
     else drawChecks(body);
+  }
+
+  const when = (v) => new Date(ms(v)).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  function drawTeam(body) {
+    const sites = (c.locations || []).filter((l) => manager.locations && (manager.allTeam || (l.departments || []).join('|') === manager.department));
+    body.innerHTML = (team.map((m) => `<button class="wt-row" data-person="${esc(m.id)}"><span>${esc(m.name)}<small>${esc([m.jobTitle, m.department].filter(Boolean).join(' · '))}</small></span></button>`).join('')
+      || `<p class="wt-note">${esc(t('No team members yet.'))}</p>`)
+      + (manager.locations ? `<h3>${esc(t('Work places'))}</h3>${sites.map((l) => `<div class="wt-row"><span>${esc(l.name)}<small>${esc(l.radius)} m</small></span><button data-site="${esc(l.id)}">${esc(t(l.active ? 'On' : 'Off'))}</button></div>`).join('')}
+        <h3>${esc(t('Add a work place'))}</h3><form data-add class="wt-form"><input name="name" required maxlength="60" placeholder="${esc(t('Name'))}" aria-label="${esc(t('Name'))}">
+        <label>${esc(t('Distance in metres'))}<input name="radius" type="number" min="10" max="5000" value="100" required></label>
+        <label><input type="checkbox" name="restrict" checked> ${esc(t('Only allow clock in inside this distance'))}</label>
+        <button type="button" data-here>📍 ${esc(t('Use my position now'))}</button><button class="wt-main">${esc(t('Save'))}</button><p class="wt-note" data-status></p></form>` : '');
+    body.querySelectorAll('[data-person]').forEach((b) => { b.onclick = () => { person = b.dataset.person; draw(); }; });
+    body.querySelectorAll('[data-site]').forEach((b) => {
+      b.onclick = () => {
+        const site = (c.locations || []).find((l) => l.id === b.dataset.site);
+        updateDoc(doc(...org('locations', site.id)), { active: !site.active }).then(() => { b.textContent = t(site.active ? 'Off' : 'On'); }).catch(() => { b.textContent = t('Could not save.'); });
+      };
+    });
+    const form = body.querySelector('[data-add]');
+    if (!form) return;
+    let spot = null;
+    const status = form.querySelector('[data-status]');
+    form.querySelector('[data-here]').onclick = () => navigator.geolocation.getCurrentPosition(
+      ({ coords }) => { spot = coords; status.textContent = `${t('Position taken')} (±${Math.round(coords.accuracy)} m)`; },
+      () => { status.textContent = t('Could not get your position.'); }, { enableHighAccuracy: true, timeout: 20000 });
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const f = new FormData(form);
+      if (!spot) { status.textContent = t('Use my position now'); return; }
+      addDoc(collection(...org('locations')), { name: String(f.get('name')).trim(), address: '', lat: spot.latitude, lng: spot.longitude, radius: Number(f.get('radius')),
+        restrict: f.get('restrict') === 'on', active: true, departments: manager.allTeam ? [] : [manager.department] })
+        .then(() => { form.reset(); spot = null; status.textContent = t('Saved'); }).catch(() => { status.textContent = t('Could not save.'); });
+    };
+  }
+
+  async function drawPerson(body, id) {
+    const m = team.find((x) => x.id === id);
+    if (!m) { person = null; return drawTeam(body); }
+    body.innerHTML = `<p class="wt-note">${esc(t('Loading'))}…</p>`;
+    const mine = (name) => getDocs(query(collection(...org(name)), whereIs('employeeUid', '==', id))).then((s) => s.docs.map((d) => d.data()));
+    let logs, advances = [], rate = 0;
+    try {
+      logs = await mine('attendance');
+      if (manager.payroll) {
+        const [list, pay] = await Promise.all([mine('advances'), getDoc(doc(...org('payrates', id)))]);
+        advances = list; rate = pay.exists() ? pay.data().rate : 0;
+      }
+    } catch { body.innerHTML = `<p class="wt-note">${esc(t('Could not load.'))}</p>`; return; }
+    if (!body.isConnected || person !== id) return;
+    const now = new Date(), month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const pay = c.teamPay(logs, rate, advances, month);
+    const last = logs.filter((l) => ms(l.timestamp)).sort((a, b) => ms(b.timestamp) - ms(a.timestamp));
+    const working = last[0]?.type === 'in' && now - ms(last[0].timestamp) < 16 * 3600000;
+    const money = (v) => `${v.toFixed(2)} ${esc(c.settings?.currency || '')}`;
+    const card = (label, value) => `<div class="wt-card"><small>${esc(t(label))}</small><b>${value}</b></div>`;
+    body.innerHTML = `<button data-list aria-label="${esc(t('Back'))}">${c.lang === 'ar' ? '→' : '←'} ${esc(t('My team'))}</button><h3>${esc(m.name)}</h3>
+      <p>${working ? '🟢 ' + esc(t('Working now')) : '⚪ ' + esc(t('Not clocked in'))}</p><button class="wt-main" data-say>💬 ${esc(t('Message'))}</button>
+      <h3>${esc(t('This month'))}</h3><div class="wt-cards">${card('Hours worked', pay.hours.toFixed(1))}${manager.payroll ? card('Salary', money(pay.gross)) + card('Advances', money(pay.advance)) + card('Net', money(pay.net)) : ''}</div>
+      <h3>${esc(t('Last records'))}</h3>${last.slice(0, 14).map((l) => `<div class="wt-flag"><b>${esc(t(l.type === 'in' ? 'In' : 'Out'))}</b> · ${esc(when(l.timestamp))}${l.locationName ? ' · ' + esc(l.locationName) : ''}</div>`).join('') || '<p>—</p>'}`;
+    body.querySelector('[data-list]').onclick = () => { person = null; draw(); };
+    body.querySelector('[data-say]').onclick = () => { where = `mt-${id}`; draw(); };
+  }
+
+  // The company admin's form: who is a manager and what they may do
+  async function editManager(emp) {
+    c = getContext();
+    if (who() !== 'admin') return;
+    tab = 'chats';
+    open();
+    tab = 'form'; // stops new messages from redrawing over the form
+    const body = panel.querySelector('.wt-body');
+    panel.querySelector('.wt-tabs')?.remove();
+    panel.querySelector('h2').textContent = t('Manager role');
+    body.innerHTML = `<p class="wt-note">${esc(t('Loading'))}…</p>`;
+    const ref = doc(...org('managers', emp.id));
+    let now = null;
+    try { const s = await getDoc(ref); now = s.exists() ? s.data() : null; } catch { body.innerHTML = `<p class="wt-note">${esc(t('Could not load.'))}</p>`; return; }
+    const department = String(emp.department || '').slice(0, 80);
+    const tick = (name, label, on) => `<label><input type="checkbox" name="${name}" ${on ? 'checked' : ''}> ${esc(t(label))}</label>`;
+    const radio = (value, label, on, off) => `<label><input type="radio" name="scope" value="${value}" ${on ? 'checked' : ''} ${off ? 'disabled' : ''}> ${esc(label)}</label>`;
+    const dept = !!department && !now?.allTeam;
+    body.innerHTML = `<h3>${esc(emp.name)}</h3><form>${tick('on', 'Make this employee a manager', now)}
+      <p><b>${esc(t('Which employees?'))}</b></p>${radio('department', `${t('Only this department')}${department ? ': ' + department : ''}`, dept, !department)}${radio('all', t('Everyone in the company'), !dept)}
+      ${department ? '' : `<p class="wt-note">${esc(t('Choose a department for this employee first (edit the employee).'))}</p>`}
+      <hr>${tick('payroll', 'Can see salaries and advances of the team', now?.payroll)}${tick('locations', 'Can add and switch work places', now?.locations)}${tick('announce', 'Can post announcements', now?.announce)}
+      <p class="wt-note">${esc(t('A manager always sees the team attendance and can message them. They cannot edit employees, attendance or salaries.'))} ${esc(t('The manager uses their own connected phone.'))}</p>
+      <button class="wt-main">${esc(t('Save'))}</button> <span data-status class="wt-note"></span></form>`;
+    const form = body.querySelector('form');
+    // a new manager starts with the smallest scope
+    if (!now && department) form.scope.value = 'department';
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const f = new FormData(form);
+      const save = f.get('on') ? setDoc(ref, { allTeam: f.get('scope') === 'all', department, payroll: !!f.get('payroll'), locations: !!f.get('locations'), announce: !!f.get('announce'), updatedAt: serverTimestamp() }) : deleteDoc(ref);
+      const status = form.querySelector('[data-status]');
+      save.then(() => { status.textContent = t('Saved'); }).catch(() => { status.textContent = t('Could not save.'); });
+    };
+  }
+
+  function open() {
+    if (panel) { stopChat?.(); stopChat = null; } else {
+      panel = document.createElement('section');
+      panel.className = 'wt-hub'; panel.setAttribute('aria-label', 'Messages');
+      document.body.appendChild(panel);
+    }
+    person = null; where = null; draw();
   }
 
   function drawAlerts(body) {
@@ -391,17 +545,11 @@ export function createHub(getContext, { onTeamChat } = {}) {
       button = document.createElement('button');
       button.id = 'wt-hub-btn'; button.type = 'button';
       button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="wt-n" hidden></span>';
-      button.onclick = () => {
-        if (panel) return close();
-        panel = document.createElement('section');
-        panel.className = 'wt-hub'; panel.setAttribute('aria-label', 'Messages');
-        document.body.appendChild(panel);
-        draw();
-      };
+      button.onclick = () => (panel ? close() : open());
       document.body.appendChild(button);
     }
     button.setAttribute('aria-label', t('Messages'));
     badge();
   }
-  return { sync };
+  return { sync, editManager };
 }

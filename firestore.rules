@@ -186,6 +186,34 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/organizations/$(orgId)/punchState/$(employeeId)).data.at == request.time;
     }
 
+    // ---------- managers: an employee the company admin gave limited powers, on their own connected phone ----------
+    function managerPath(orgId, id) { return /databases/$(database)/documents/organizations/$(orgId)/managers/$(id); }
+    function managerData(orgId) { return get(managerPath(orgId, phoneEmployee(orgId))).data; }
+    function employeeData(orgId, id) { return get(/databases/$(database)/documents/organizations/$(orgId)/employees/$(id)).data; }
+    function isManager(orgId) {
+      return isPhone(orgId) && companyActive(orgId) && exists(managerPath(orgId, phoneEmployee(orgId)))
+        && employeeData(orgId, phoneEmployee(orgId)).get('active', true) != false;
+    }
+    // "the whole company", or only the manager's own department
+    function inScope(orgId, department) {
+      let m = managerData(orgId);
+      return m.allTeam == true || (m.department != '' && department == m.department);
+    }
+    function inTeam(orgId, id) { return inScope(orgId, employeeData(orgId, id).get('department', '')); }
+    function validSite() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['name', 'address', 'lat', 'lng', 'radius', 'restrict', 'active', 'departments'])
+        && text(d, 'name', 1, 60) && text(d, 'address', 0, 200)
+        && d.lat is number && d.lat >= -90 && d.lat <= 90 && d.lng is number && d.lng >= -180 && d.lng <= 180
+        && d.radius is number && d.radius >= 10 && d.radius <= 5000
+        && d.restrict is bool && d.active is bool && d.departments is list;
+    }
+    // a department manager may only touch places that belong to that department alone
+    function ownSite(orgId, data) {
+      let m = managerData(orgId);
+      return m.allTeam == true || data.departments == [m.department];
+    }
+
     // ---------- message helpers ----------
     function chatReader(orgId, threadId) {
       return isPhone(orgId) && companyActive(orgId) && (threadId in ['announcements', 'team'] || threadId == phoneEmployee(orgId));
@@ -282,6 +310,7 @@ service cloud.firestore {
       match /attendance/{id} {
         allow read: if companyOpen(orgId) || (isPhone(orgId) && resource.data.employeeUid == phoneEmployee(orgId) && companyActive(orgId));
         allow write: if companyOpen(orgId);
+        allow read: if isManager(orgId) && inTeam(orgId, resource.data.employeeUid);
         // Clock in / out from a connected phone: server time, own record only, inside the allowed area
         allow create: if isPhone(orgId) && companyActive(orgId) && phonePunch(orgId);
       }
@@ -321,8 +350,15 @@ service cloud.firestore {
       match /locations/{locationId} {
         allow read: if companyOpen(orgId) || (isPhone(orgId) && companyActive(orgId));
         allow write: if companyOpen(orgId);
+        // A manager who was allowed to set up work places. They cannot delete them.
+        allow create: if isManager(orgId) && managerData(orgId).locations == true && validSite() && ownSite(orgId, request.resource.data);
+        allow update: if isManager(orgId) && managerData(orgId).locations == true && validSite()
+          && ownSite(orgId, resource.data) && ownSite(orgId, request.resource.data);
       }
-      match /advances/{id} { allow read, write: if companyOpen(orgId); }
+      match /advances/{id} {
+        allow read, write: if companyOpen(orgId);
+        allow read: if isManager(orgId) && managerData(orgId).payroll == true && inTeam(orgId, resource.data.employeeUid);
+      }
       match /settings/{id} {
         allow read: if (id in ['company', 'kiosk'] && companyOpen(orgId)) || (id == 'company' && isPhone(orgId) && companyActive(orgId));
         allow write: if id in ['company', 'kiosk'] && companyOpen(orgId);
@@ -345,7 +381,10 @@ service cloud.firestore {
           || (chatReader(orgId, threadId) && threadId == phoneEmployee(orgId) && changesOnly(['lastAt', 'lastFrom', 'lastText', 'readUser'])
             && request.resource.data.get('lastText', '').size() <= 80)
           || (threadId == 'team' && chatReader(orgId, threadId) && teamChatOn(orgId) && changesOnly(['lastAt', 'lastFrom', 'lastText'])
-            && request.resource.data.lastFrom == 'employee' && request.resource.data.lastText.size() <= 80);
+            && request.resource.data.lastFrom == 'employee' && request.resource.data.lastText.size() <= 80)
+          || (threadId == 'announcements' && isManager(orgId) && managerData(orgId).announce == true
+            && changesOnly(['lastAt', 'lastFrom', 'lastText'])
+            && request.resource.data.lastFrom == 'manager' && request.resource.data.lastText.size() <= 80);
 
         match /messages/{messageId} {
           allow read: if companyOpen(orgId) || chatReader(orgId, threadId);
@@ -353,16 +392,57 @@ service cloud.firestore {
             && ((companyOpen(orgId) && request.resource.data.from == 'admin' && request.resource.data.senderId == request.auth.uid)
               || (chatReader(orgId, threadId) && (threadId == phoneEmployee(orgId) || (threadId == 'team' && teamChatOn(orgId)))
                 && request.resource.data.from == 'employee' && request.resource.data.senderId == phoneEmployee(orgId)
-                && request.resource.data.name == get(/databases/$(database)/documents/organizations/$(orgId)/employees/$(request.resource.data.senderId)).data.name));
+                && request.resource.data.name == get(/databases/$(database)/documents/organizations/$(orgId)/employees/$(request.resource.data.senderId)).data.name)
+              || (threadId == 'announcements' && isManager(orgId) && managerData(orgId).announce == true
+                && request.resource.data.from == 'manager' && request.resource.data.senderId == phoneEmployee(orgId)
+                && request.resource.data.name == employeeData(orgId, phoneEmployee(orgId)).name));
           allow delete: if companyOpen(orgId);
         }
       }
 
-      // Names and contacts only (never salary), so the Owner can support users
-      match /directory/{id} {
-        allow read: if companyOpen(orgId) || isOwner();
+      // Private chat between a manager and one employee of their team. The company admin is not part of it.
+      match /managerThreads/{employeeId} {
+        allow read: if (isPhone(orgId) && companyActive(orgId) && phoneEmployee(orgId) == employeeId)
+          || (isManager(orgId) && inTeam(orgId, employeeId));
+        allow create, update: if request.resource.data.get('lastText', '').size() <= 80
+          && ((isPhone(orgId) && companyActive(orgId) && phoneEmployee(orgId) == employeeId
+              && changesOnly(['lastAt', 'lastFrom', 'lastText', 'readUser']))
+            || (isManager(orgId) && inTeam(orgId, employeeId) && changesOnly(['lastAt', 'lastFrom', 'lastText', 'readMgr'])));
+
+        match /messages/{messageId} {
+          allow read: if (isPhone(orgId) && companyActive(orgId) && phoneEmployee(orgId) == employeeId)
+            || (isManager(orgId) && inTeam(orgId, employeeId));
+          allow create: if validMessage() && isPhone(orgId) && companyActive(orgId)
+            && request.resource.data.senderId == phoneEmployee(orgId)
+            && request.resource.data.name == employeeData(orgId, phoneEmployee(orgId)).name
+            && ((request.resource.data.from == 'employee' && phoneEmployee(orgId) == employeeId)
+              || (request.resource.data.from == 'manager' && phoneEmployee(orgId) != employeeId
+                && isManager(orgId) && inTeam(orgId, employeeId)));
+        }
+      }
+
+      // Who is a manager, and what they may do. Only the company admin decides.
+      match /managers/{employeeId} {
+        allow read: if companyOpen(orgId) || (isPhone(orgId) && companyActive(orgId) && phoneEmployee(orgId) == employeeId);
         allow create, update: if companyOpen(orgId)
-          && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'jobTitle', 'active', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['allTeam', 'department', 'payroll', 'locations', 'announce', 'updatedAt'])
+          && request.resource.data.allTeam is bool && request.resource.data.payroll is bool
+          && request.resource.data.locations is bool && request.resource.data.announce is bool
+          && text(request.resource.data, 'department', 0, 80);
+        allow delete: if companyOpen(orgId);
+      }
+      // Hourly rates copied here only for managers who were allowed to see salaries
+      match /payrates/{employeeId} {
+        allow read: if companyOpen(orgId) || (isManager(orgId) && managerData(orgId).payroll == true && inTeam(orgId, employeeId));
+        allow write: if companyOpen(orgId);
+      }
+
+      // Names and contacts only (never salary): for Owner support and for a manager's team list
+      match /directory/{id} {
+        allow read: if companyOpen(orgId) || isOwner() || (isManager(orgId) && inScope(orgId, resource.data.department));
+        allow create, update: if companyOpen(orgId)
+          && request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'jobTitle', 'department', 'active', 'createdAt'])
+          && request.resource.data.get('department', '') is string && request.resource.data.get('department', '').size() <= 80
           && text(request.resource.data, 'name', 0, 120) && text(request.resource.data, 'email', 0, 160)
           && text(request.resource.data, 'phone', 0, 40) && text(request.resource.data, 'jobTitle', 0, 80)
           && request.resource.data.active is bool;
