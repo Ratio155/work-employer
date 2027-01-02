@@ -459,6 +459,76 @@ await test('support chat: company admin and owner only', async () => {
   await assertFails(deleteDoc(doc(carol, `${S}/messages/s2`)));
 });
 
+// ---------- managers ----------
+const C = 'organizations/carol';
+const msgM = (id, name) => msg('manager', id, name);
+await test('setup: a team for the manager tests', () => seed(async (db) => {
+  await setDoc(doc(db, `${C}/employees/e1`), { name: 'Sam', department: 'Sales', active: true }, { merge: true });
+  await setDoc(doc(db, `${C}/employees/s2`), { name: 'Tia', department: 'Sales', active: true });
+  await setDoc(doc(db, `${C}/employees/o1`), { name: 'Omar', department: 'Ops', active: true });
+  for (const [id, department] of [['e1', 'Sales'], ['s2', 'Sales'], ['o1', 'Ops']]) {
+    await setDoc(doc(db, `${C}/directory/${id}`), { name: id, department, active: true });
+    await setDoc(doc(db, `${C}/payrates/${id}`), { rate: 100 });
+    await setDoc(doc(db, `${C}/attendance/m-${id}`), { employeeUid: id, type: 'in', timestamp: ago(1) });
+    await setDoc(doc(db, `${C}/advances/m-${id}`), { employeeUid: id, month: '2027-01', amount: 5 });
+  }
+}));
+const sales = { allTeam: false, department: 'Sales', payroll: false, locations: false, announce: false };
+const att = (db, id) => getDocs(query(collection(db, `${C}/attendance`), where('employeeUid', '==', id)));
+const adv = (db, id) => getDocs(query(collection(db, `${C}/advances`), where('employeeUid', '==', id)));
+const team = (db) => getDocs(query(collection(db, `${C}/directory`), where('department', '==', 'Sales')));
+await test('only the company admin can make a manager', async () => {
+  await assertFails(setDoc(doc(phone('p4'), `${C}/managers/e1`), sales));
+  await assertFails(team(phone('p4')));
+  await assertFails(att(phone('p4'), 's2'));
+  await assertFails(setDoc(doc(bob, `${C}/managers/e1`), sales));
+  await assertSucceeds(setDoc(doc(carol, `${C}/managers/e1`), sales));
+  await assertSucceeds(getDoc(doc(phone('p4'), `${C}/managers/e1`)));
+  await assertFails(getDoc(doc(phone('p4'), `${C}/managers/s2`)));
+});
+await test('a department manager sees only that department, and no salary without permission', async () => {
+  await assertSucceeds(team(phone('p4')));
+  await assertFails(getDocs(collection(phone('p4'), `${C}/directory`)));
+  await assertSucceeds(att(phone('p4'), 's2'));
+  await assertFails(att(phone('p4'), 'o1'));
+  await assertFails(getDoc(doc(phone('p4'), `${C}/employees/s2`)));
+  await assertFails(getDoc(doc(phone('p4'), `${C}/payrates/s2`)));
+  await assertFails(adv(phone('p4'), 's2'));
+  await assertFails(updateDoc(doc(phone('p4'), `${C}/attendance/m-s2`), { type: 'out' }));
+});
+await test('salary permission covers the team only, read only', async () => {
+  await assertSucceeds(setDoc(doc(carol, `${C}/managers/e1`), { ...sales, payroll: true }));
+  await assertSucceeds(getDoc(doc(phone('p4'), `${C}/payrates/s2`)));
+  await assertSucceeds(adv(phone('p4'), 's2'));
+  await assertFails(getDoc(doc(phone('p4'), `${C}/payrates/o1`)));
+  await assertFails(adv(phone('p4'), 'o1'));
+  await assertFails(setDoc(doc(phone('p4'), `${C}/payrates/s2`), { rate: 999 }));
+});
+await test('work places need permission and stay inside the department', async () => {
+  const site = { name: 'Shop', address: '', lat: 30, lng: 31, radius: 100, restrict: true, active: true, departments: ['Sales'] };
+  await assertFails(setDoc(doc(phone('p4'), `${C}/locations/m1`), site));
+  await assertSucceeds(setDoc(doc(carol, `${C}/managers/e1`), { ...sales, locations: true }));
+  await assertSucceeds(setDoc(doc(phone('p4'), `${C}/locations/m1`), site));
+  await assertSucceeds(updateDoc(doc(phone('p4'), `${C}/locations/m1`), { active: false }));
+  await assertFails(setDoc(doc(phone('p4'), `${C}/locations/m2`), { ...site, departments: [] }));
+  await assertFails(deleteDoc(doc(phone('p4'), `${C}/locations/m1`)));
+});
+await test('manager chat is private, and announcements need permission', async () => {
+  const T2 = `${C}/managerThreads`;
+  await assertSucceeds(say(phone('p4'), `${T2}/s2`, msgM('e1', 'Sam'), 'mm1'));
+  await assertFails(say(phone('p4'), `${T2}/o1`, msgM('e1', 'Sam'), 'mm2'));
+  await assertFails(say(phone('p4'), `${T2}/s2`, msgM('e1', 'Boss'), 'mm3'));
+  await assertFails(getDocs(collection(carol, `${T2}/s2/messages`)));
+  await assertFails(say(phone('p4'), `${T}/announcements`, msgM('e1', 'Sam'), 'am1'));
+  await assertSucceeds(setDoc(doc(carol, `${C}/managers/e1`), { ...sales, announce: true }));
+  await assertSucceeds(say(phone('p4'), `${T}/announcements`, msgM('e1', 'Sam'), 'am2'));
+});
+await test('removing the manager takes the powers away', async () => {
+  await assertSucceeds(deleteDoc(doc(carol, `${C}/managers/e1`)));
+  await assertFails(team(phone('p4')));
+  await assertFails(att(phone('p4'), 's2'));
+});
+
 await env.cleanup();
 console.log(failed ? `${failed} test(s) FAILED` : 'All security tests passed');
 process.exit(failed ? 1 : 0);
